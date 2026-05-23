@@ -3,6 +3,33 @@ import { Article } from "../types";
 import apiService from "../services/apiService";
 import { fetchNewsArticles } from "../services/geminiService";
 
+let cachedGeminiArticles: Article[] | null = null;
+let cachedGeminiAt = 0;
+let pendingGeminiRequest: Promise<Article[]> | null = null;
+const GEMINI_CACHE_TTL = 5 * 60_000;
+
+const fetchCachedGeminiArticles = async () => {
+  if (cachedGeminiArticles && Date.now() - cachedGeminiAt < GEMINI_CACHE_TTL) {
+    return cachedGeminiArticles;
+  }
+
+  if (!pendingGeminiRequest) {
+    pendingGeminiRequest = fetchNewsArticles()
+      .then((articles) => {
+        cachedGeminiArticles = articles;
+        cachedGeminiAt = Date.now();
+        pendingGeminiRequest = null;
+        return articles;
+      })
+      .catch((error) => {
+        pendingGeminiRequest = null;
+        throw error;
+      });
+  }
+
+  return pendingGeminiRequest;
+};
+
 export const useArticles = () => {
   const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -12,12 +39,11 @@ export const useArticles = () => {
     setLoading(true);
     setError(null);
     try {
-      // 1. CMS Articles
-      const localNews = await apiService.fetchArticles();
+      const localNews = await apiService.fetchArticles("all");
       
       // 2. Gemini Articles (Fetch only if needed or merge strategy)
       // Note: In a real app, we might want to cache this or not fetch every time home loads
-      const geminiNews = await fetchNewsArticles();
+      const geminiNews = await fetchCachedGeminiArticles();
       const geminiWithLayout = geminiNews.map((a) => ({
         ...a,
         layout: "standard" as const,
@@ -29,6 +55,27 @@ export const useArticles = () => {
       setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
       // Fallback to local only
       setArticles(await apiService.fetchArticles());
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadArticleNews = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const localNews = await apiService.fetchArticles("article");
+      const geminiNews = await fetchCachedGeminiArticles();
+      const geminiWithLayout = geminiNews.map((a) => ({
+        ...a,
+        contentType: "article" as const,
+        layout: "standard" as const,
+      }));
+
+      setArticles([...localNews, ...geminiWithLayout]);
+    } catch (err) {
+      setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
+      setArticles(await apiService.fetchArticles("article"));
     } finally {
       setLoading(false);
     }
@@ -72,6 +119,7 @@ export const useArticles = () => {
     loading,
     error,
     loadAllNews,
+    loadArticleNews,
     refreshLocalOnly,
     addArticle,
     removeArticle,

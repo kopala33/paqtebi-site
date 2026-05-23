@@ -76,12 +76,14 @@ class RemoteApiService {
   /**
    * Fetch all articles from the database
    */
-  async fetchArticles(): Promise<Article[]> {
+  async fetchArticles(contentType: Article["contentType"] | "all" = "all"): Promise<Article[]> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
       // Fallback to localStorage
       try {
         const stored = localStorage.getItem(this.LOCAL_STORAGE_KEY);
-        return stored ? JSON.parse(stored) : [];
+        const articles = stored ? JSON.parse(stored) : [];
+        if (contentType === "all") return articles;
+        return articles.filter((article: Article) => (article.contentType || "article") === contentType);
       } catch (error) {
         console.error("Error fetching articles from localStorage:", error);
         return [];
@@ -90,10 +92,16 @@ class RemoteApiService {
 
     // Use Supabase
     try {
-      const { data, error } = await this.supabase!
+      let query = this.supabase!
         .from(DATABASE_CONFIG.TABLES.ARTICLES)
         .select("*")
         .order("created_at", { ascending: false });
+
+      if (contentType !== "all") {
+        query = query.eq("content_type", contentType);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         throw new Error(`Error fetching articles: ${error.message}`);

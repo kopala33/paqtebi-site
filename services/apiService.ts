@@ -7,18 +7,50 @@ import { Article, Comment, BreakingNewsItem, User } from "../types";
  * to maintain compatibility with existing code
  */
 class ApiService {
+  private articleCache = new Map<string, { data: Article[]; timestamp: number }>();
+  private articleRequests = new Map<string, Promise<Article[]>>();
+  private readonly ARTICLE_CACHE_TTL = 60_000;
+
+  private clearArticleCache() {
+    this.articleCache.clear();
+    this.articleRequests.clear();
+  }
+
   /**
    * Fetch all articles from storage
    */
-  async fetchArticles(): Promise<Article[]> {
-    return RemoteApiService.fetchArticles();
+  async fetchArticles(contentType: Article["contentType"] | "all" = "all"): Promise<Article[]> {
+    const key = contentType || "all";
+    const cached = this.articleCache.get(key);
+    if (cached && Date.now() - cached.timestamp < this.ARTICLE_CACHE_TTL) {
+      return cached.data;
+    }
+
+    const pending = this.articleRequests.get(key);
+    if (pending) return pending;
+
+    const request = RemoteApiService.fetchArticles(contentType)
+      .then((data) => {
+        this.articleCache.set(key, { data, timestamp: Date.now() });
+        this.articleRequests.delete(key);
+        return data;
+      })
+      .catch((error) => {
+        this.articleRequests.delete(key);
+        throw error;
+      });
+
+    this.articleRequests.set(key, request);
+    return request;
   }
 
   /**
    * Insert a new article
    */
   async insertArticle(article: Omit<Article, "id">): Promise<Article | null> {
-    return RemoteApiService.insertArticle(article);
+    const saved = await RemoteApiService.insertArticle(article);
+    this.clearArticleCache();
+    return saved;
   }
 
   /**
@@ -28,14 +60,18 @@ class ApiService {
     id: string,
     article: Partial<Article>,
   ): Promise<Article | null> {
-    return RemoteApiService.updateArticle(id, article);
+    const saved = await RemoteApiService.updateArticle(id, article);
+    this.clearArticleCache();
+    return saved;
   }
 
   /**
    * Delete an article by ID
    */
   async deleteArticle(id: string): Promise<boolean> {
-    return RemoteApiService.deleteArticle(id);
+    const deleted = await RemoteApiService.deleteArticle(id);
+    this.clearArticleCache();
+    return deleted;
   }
 
   /**

@@ -1,28 +1,57 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 
 interface LazyImageProps {
   src: string;
   alt: string;
   className?: string;
+  loading?: 'lazy' | 'eager';
+  rootMargin?: string;
 }
 
-export const LazyImage: React.FC<LazyImageProps> = ({ src, alt, className = '' }) => {
+export const LazyImage: React.FC<LazyImageProps> = ({
+  src,
+  alt,
+  className = '',
+  loading = 'lazy',
+  rootMargin = '500px 0px',
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoad, setShouldLoad] = useState(loading === 'eager');
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
-    // Reset state when src changes
     setIsLoaded(false);
     setHasError(false);
-    
-    // Preload image
-    const img = new Image();
-    img.src = src;
-    img.onload = () => setIsLoaded(true);
-    img.onerror = () => setHasError(true);
-  }, [src]);
+    setShouldLoad(loading === 'eager');
+  }, [src, loading]);
+
+  useEffect(() => {
+    if (loading === 'eager' || shouldLoad) return;
+
+    const target = containerRef.current;
+    if (!target) return;
+
+    if (!('IntersectionObserver' in window)) {
+      setShouldLoad(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setShouldLoad(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin, threshold: 0.01 },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loading, rootMargin, shouldLoad]);
 
   if (hasError) {
     return (
@@ -33,7 +62,7 @@ export const LazyImage: React.FC<LazyImageProps> = ({ src, alt, className = '' }
   }
 
   return (
-    <div className={`relative overflow-hidden bg-gray-200 ${className}`}>
+    <div ref={containerRef} className={`relative overflow-hidden bg-gray-200 ${className}`}>
       {/* Placeholder / Skeleton while loading */}
       <div 
         className={`absolute inset-0 bg-gray-200 animate-pulse transition-opacity duration-500 ${isLoaded ? 'opacity-0' : 'opacity-100'}`} 
@@ -41,12 +70,17 @@ export const LazyImage: React.FC<LazyImageProps> = ({ src, alt, className = '' }
       />
       
       {/* Actual Image */}
-      <img
-        src={src}
-        alt={alt}
-        className={`w-full h-full object-cover transition-all duration-700 ${isLoaded ? 'opacity-100 blur-0 scale-100' : 'opacity-0 blur-sm scale-105'}`}
-        loading="lazy"
-      />
+      {shouldLoad && (
+        <img
+          src={src}
+          alt={alt}
+          className={`w-full h-full object-cover transition-all duration-700 ${isLoaded ? 'opacity-100 blur-0 scale-100' : 'opacity-0 blur-sm scale-105'}`}
+          loading={loading}
+          decoding="async"
+          onLoad={() => setIsLoaded(true)}
+          onError={() => setHasError(true)}
+        />
+      )}
     </div>
   );
 };

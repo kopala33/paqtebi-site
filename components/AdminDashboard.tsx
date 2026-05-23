@@ -18,6 +18,7 @@ import { CATEGORY_GROUPS } from '../config';
 import { useToast } from '../context/ToastContext';
 import { sanitizeInput } from '../utils/security';
 import { normalizeArticleHtml } from '../utils/articleHtml';
+import { LazyImage } from './LazyImage';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 
@@ -25,12 +26,14 @@ interface AdminDashboardProps {
   onLogout: () => void;
 }
 
-type Tab = 'ANALYTICS' | 'ARTICLES' | 'USERS' | 'COMMENTS' | 'POLLS';
+type Tab = 'ANALYTICS' | 'ARTICLES' | 'VIDEOS' | 'LIVE' | 'USERS' | 'COMMENTS' | 'POLLS';
 
 /* ── NAV CONFIG ───────────────────────────────────────────────── */
 const NAV_CONFIG: { tab: Tab; icon: any; label: string; badge?: string }[] = [
   { tab: 'ANALYTICS', icon: BarChart3,    label: 'მიმოხილვა' },
-  { tab: 'ARTICLES',  icon: FileText,     label: 'სტატიები' },
+  { tab: 'ARTICLES',  icon: FileText,     label: 'Articles' },
+  { tab: 'VIDEOS',    icon: PlayCircle,   label: 'Videos / Archive' },
+  { tab: 'LIVE',      icon: Radio,        label: 'Live Streams' },
   { tab: 'USERS',     icon: Users,        label: 'მომხმარებლები' },
   { tab: 'COMMENTS',  icon: MessageSquare,label: 'კომენტარები' },
   { tab: 'POLLS',     icon: CheckCircle,  label: 'გამოკითხვები' },
@@ -55,6 +58,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
 
   useEffect(() => { refreshLocalOnly(); }, []);
 
+  const getContentTypeForTab = (tab: Tab): Article['contentType'] => {
+    if (tab === 'VIDEOS') return 'video';
+    if (tab === 'LIVE') return 'live';
+    return 'article';
+  };
+
+  const isContentTab = (tab: Tab) => tab === 'ARTICLES' || tab === 'VIDEOS' || tab === 'LIVE';
+
+  const switchTab = (tab: Tab) => {
+    setActiveTab(tab);
+    setIsMobileMenuOpen(false);
+    if (tab === 'POLLS') setPolls(getPolls());
+    if (isContentTab(tab)) {
+      setIsEditing(false);
+      setCurrentArticle({});
+    }
+  };
+
   const handleLogout = () => {
     logoutAdmin();
     addToast('სესია დასრულდა', 'info');
@@ -62,24 +83,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   };
 
   /* ── ARTICLE HANDLERS ─────────────────────────────────────── */
-  const handleCreateNew = () => {
+  const handleCreateNew = (forcedContentType?: Article['contentType']) => {
+    const nextContentType = forcedContentType || getContentTypeForTab(activeTab);
+    const isLive = nextContentType === 'live';
+    const isVideo = nextContentType === 'video';
     setCurrentArticle({
       id: Date.now().toString(),
       date: new Date().toLocaleDateString('ka-GE'),
       imageUrl: '',
       author: 'ადმინისტრატორი',
       layout: 'standard',
-      category: 'პოლიტიკა',
-      contentType: 'article',
+      category: isLive ? 'ლაივი' : isVideo ? 'ვიდეო' : 'პოლიტიკა',
+      contentType: nextContentType,
       videoProvider: 'youtube',
-      isLive: false,
-      liveStatus: 'scheduled',
+      isLive,
+      liveStatus: isLive ? 'live' : 'scheduled',
       content: '',
     });
     setIsEditing(true);
   };
 
   const handleEdit = (article: Article) => {
+    if (article.contentType === 'video') setActiveTab('VIDEOS');
+    else if (article.contentType === 'live') setActiveTab('LIVE');
+    else setActiveTab('ARTICLES');
     setCurrentArticle(article);
     setIsEditing(true);
   };
@@ -193,17 +220,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     totalViews: articles.length * 145 + 500,
   };
 
-  const filteredArticles = articles.filter((a) =>
-    a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    a.category.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const activeContentType = getContentTypeForTab(activeTab);
+  const filteredArticles = articles.filter((a) => {
+    const articleContentType = a.contentType || 'article';
+    const isStandardArticle = articleContentType === 'article' && (a.layout === 'standard' || !a.layout);
+    const matchesType =
+      activeTab === 'ARTICLES'
+        ? isStandardArticle
+        : !isContentTab(activeTab) || articleContentType === activeContentType;
+    const matchesSearch =
+      a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      a.category.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchesType && matchesSearch;
+  });
 
   const currentLayout = currentArticle.layout || 'standard';
   const currentContentType = currentArticle.contentType || 'article';
   const isVideoType = currentContentType === 'video' || currentContentType === 'live';
   const isLiveContent = currentContentType === 'live';
+  const isVideoContent = currentContentType === 'video';
   const isHeroLayout = currentLayout === 'hero';
   const isSidebarLayout = currentLayout === 'sidebar';
+  const contentViewTitle =
+    activeTab === 'LIVE' ? 'Live Streams' : activeTab === 'VIDEOS' ? 'Videos / Archive' : 'Articles';
+  const contentViewDescription =
+    activeTab === 'LIVE'
+      ? 'მართეთ პირდაპირი ეთერის ბმულები და სტატუსი'
+      : activeTab === 'VIDEOS'
+      ? 'მართეთ გადაცემები, ვიდეოები და არქივი'
+      : 'მართეთ მხოლოდ სტანდარტული ახალი ამბები';
+  const createButtonLabel =
+    activeTab === 'LIVE' ? 'New Live Stream' : activeTab === 'VIDEOS' ? 'New Video' : 'New Article';
 
   const quillModules = {
     toolbar: [
@@ -254,7 +301,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
           {NAV_CONFIG.map(({ tab, icon: Icon, label }) => (
             <button
               key={tab}
-              onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); if (tab === 'POLLS') setPolls(getPolls()); }}
+              onClick={() => switchTab(tab)}
               className={`admin-nav-item w-full text-left ${activeTab === tab ? 'active' : ''}`}
             >
               <Icon size={17} className="flex-shrink-0" />
@@ -300,7 +347,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
             {NAV_CONFIG.map(({ tab, icon: Icon, label }) => (
               <button
                 key={tab}
-                onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); }}
+                onClick={() => switchTab(tab)}
                 className={`admin-nav-item w-full text-left ${activeTab === tab ? 'active' : ''}`}
               >
                 <Icon size={17} />
@@ -383,7 +430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                 <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">სწრაფი მოქმედებები</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {[
-                    { icon: Plus, label: 'ახალი სტატია', desc: 'გამოაქვეყნე ახალი მასალა', action: () => { setActiveTab('ARTICLES'); handleCreateNew(); }, color: '#dc2626', bg: '#fef2f2' },
+                    { icon: Plus, label: 'ახალი სტატია', desc: 'გამოაქვეყნე ახალი მასალა', action: () => { setActiveTab('ARTICLES'); handleCreateNew('article'); }, color: '#dc2626', bg: '#fef2f2' },
                     { icon: Users, label: 'მომხმარებლები', desc: 'ნახე დარეგისტრირებულები', action: () => setActiveTab('USERS'), color: '#8b5cf6', bg: '#f5f3ff' },
                     { icon: Activity, label: 'Breaking News', desc: 'განაახლე ახალი ამბები', action: () => setActiveTab('ARTICLES'), color: '#f59e0b', bg: '#fffbeb' },
                   ].map((item, i) => (
@@ -420,7 +467,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                   {articles.slice(0, 5).map((article) => (
                     <div key={article.id} className="flex items-center gap-4 px-6 py-3 hover:bg-gray-50 transition-colors">
                       <div className="w-10 h-10 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
-                        {article.imageUrl && <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />}
+                        {article.imageUrl && <LazyImage src={article.imageUrl} alt={article.title} className="w-full h-full" />}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-semibold text-gray-800 truncate">{article.title}</div>
@@ -439,8 +486,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
             </div>
           )}
 
-          {/* ── ARTICLES TAB ─────────────────────────────────── */}
-          {activeTab === 'ARTICLES' && (
+          {/* ── CONTENT MANAGEMENT TABS ───────────────────────── */}
+          {isContentTab(activeTab) && (
             isEditing ? (
               /* ── ARTICLE EDITOR ─────────────────────────── */
               <div className="bg-white rounded-2xl overflow-hidden animate-slide-right" style={{ border: '1px solid #e5e7eb' }}>
@@ -448,14 +495,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                   <div>
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-xl bg-red-50 text-news-accent flex items-center justify-center">
-                        {isHeroLayout ? <Monitor size={19} /> : isSidebarLayout ? <Columns size={19} /> : <LayoutTemplate size={19} />}
+                        {isLiveContent ? <Radio size={19} /> : isVideoContent ? <PlayCircle size={19} /> : isHeroLayout ? <Monitor size={19} /> : isSidebarLayout ? <Columns size={19} /> : <LayoutTemplate size={19} />}
                       </div>
                       <div>
                         <h3 className="text-lg font-bold text-gray-900">
-                          {isHeroLayout ? 'მთავარი ბანერის მართვა' : isSidebarLayout ? 'გვერდითი ბლოკის მასალა' : 'ახალი ამბის რედაქტირება'}
+                          {isLiveContent ? 'Live Stream-ის მართვა' : isVideoContent ? 'ვიდეო / არქივის მასალა' : isHeroLayout ? 'მთავარი ბანერის მართვა' : isSidebarLayout ? 'გვერდითი ბლოკის მასალა' : 'ახალი ამბის რედაქტირება'}
                         </h3>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          {isHeroLayout ? 'შეავსეთ მხოლოდ ბანერის სათაური და სურათი' : 'შეავსეთ სტატიისთვის საჭირო ველები'}
+                          {isLiveContent ? 'საჭიროა მხოლოდ სათაური, live URL და სტატუსი' : isVideoContent ? 'დაამატეთ ვიდეოს ბმული, აღწერა და საჭირო ტექსტი' : isHeroLayout ? 'შეავსეთ მხოლოდ ბანერის სათაური და სურათი' : 'შეავსეთ სტატიისთვის საჭირო ველები'}
                         </p>
                       </div>
                     </div>
@@ -467,6 +514,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
 
                 <form onSubmit={handleSave} className="p-8 space-y-8">
                   {/* Layout selector */}
+                  {false && currentContentType === 'article' && (
                   <div>
                     <label className="block text-sm font-bold text-gray-700 mb-3">მასალის ტიპი</label>
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -496,29 +544,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                       ))}
                     </div>
                   </div>
-
-                  {/* Content Type */}
-                  <div>
-                    <label className="block text-sm font-bold text-gray-700 mb-2">კონტენტის ტიპი</label>
-                    <select
-                      value={currentContentType}
-                      onChange={(e) => {
-                        const nextType = e.target.value as Article['contentType'];
-                        setCurrentArticle({
-                          ...currentArticle,
-                          contentType: nextType,
-                          isLive: nextType === 'live' ? true : currentArticle.isLive || false,
-                          liveStatus: nextType === 'live' ? currentArticle.liveStatus || 'live' : currentArticle.liveStatus || 'scheduled',
-                          videoProvider: currentArticle.videoProvider || 'youtube',
-                        });
-                      }}
-                      className="form-input max-w-sm"
-                    >
-                      <option value="article">article</option>
-                      <option value="video">video</option>
-                      <option value="live">live</option>
-                    </select>
-                  </div>
+                  )}
 
                   {isVideoType && (
                     <div className={`rounded-xl p-5 space-y-5 ${isLiveContent ? 'bg-red-50' : 'bg-gray-50'}`} style={{ border: isLiveContent ? '1.5px solid #fecaca' : '1.5px solid #e5e7eb' }}>
@@ -645,7 +671,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                     <div className="rounded-xl overflow-hidden" style={{ border: '2px dashed #e5e7eb' }}>
                       {currentArticle.imageUrl ? (
                         <div className="relative group">
-                          <img src={currentArticle.imageUrl} alt="Preview" className={`w-full object-cover ${isHeroLayout ? 'h-80' : 'h-56'}`} />
+                          <img src={currentArticle.imageUrl} alt="Preview" className={`w-full object-cover ${isHeroLayout ? 'h-80' : 'h-56'}`} loading="eager" decoding="async" />
                           {isHeroLayout && (
                             <div className="absolute inset-x-0 bottom-0 p-6 bg-gradient-to-t from-black/80 to-transparent">
                               <div className="max-w-2xl text-white font-black text-2xl leading-tight">
@@ -722,6 +748,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
               /* ── ARTICLES LIST ─────────────────────────────── */
               <div className="space-y-6 animate-fade-up">
                 {/* Breaking News */}
+                {activeTab === 'ARTICLES' && (
                 <div className="bg-white rounded-2xl p-6" style={{ border: '1px solid #e5e7eb' }}>
                   <div className="flex items-center gap-2 mb-4">
                     <div className="w-8 h-8 bg-red-50 rounded-lg flex items-center justify-center">
@@ -754,14 +781,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                     </div>
                   )}
                 </div>
+                )}
 
                 {/* Articles Table */}
                 <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
                   <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid #f3f4f6' }}>
-                    <h3 className="font-bold text-gray-800">სტატიების სია <span className="text-gray-400 font-normal text-sm ml-1">({filteredArticles.length})</span></h3>
-                    <button onClick={handleCreateNew} className="btn-primary text-sm">
+                    <div>
+                      <h3 className="font-bold text-gray-800">{contentViewTitle} <span className="text-gray-400 font-normal text-sm ml-1">({filteredArticles.length})</span></h3>
+                      <p className="text-xs text-gray-400 mt-1">{contentViewDescription}</p>
+                    </div>
+                    <button onClick={() => handleCreateNew()} className="btn-primary text-sm">
                       <Plus size={16} />
-                      ახალი სტატია
+                      {createButtonLabel}
                     </button>
                   </div>
                   <div className="overflow-x-auto">
@@ -781,12 +812,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                           <tr key={article.id} className="group">
                             <td>
                               <span className={`badge ${article.layout === 'hero' ? 'badge-hero' : article.layout === 'sidebar' ? 'badge-sidebar' : 'badge-feed'}`}>
-                                {article.layout === 'hero' ? 'ბანერი' : article.layout === 'sidebar' ? 'გვერდი' : 'სიახლე'}
+                                {article.contentType === 'live' ? 'live' : article.contentType === 'video' ? 'video' : article.layout === 'hero' ? 'ბანერი' : article.layout === 'sidebar' ? 'გვერდი' : 'სიახლე'}
                               </span>
                             </td>
                             <td>
                               <div className="w-11 h-11 rounded-lg overflow-hidden bg-gray-100">
-                                {article.imageUrl && <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />}
+                                {article.imageUrl && <LazyImage src={article.imageUrl} alt={article.title} className="w-full h-full" />}
                               </div>
                             </td>
                             <td style={{ maxWidth: '260px' }}>
@@ -814,7 +845,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                           <tr>
                             <td colSpan={6} className="py-16 text-center text-gray-400">
                               <FileText size={36} className="mx-auto mb-3 text-gray-200" />
-                              სტატიები არ მოიძებნა
+                              მასალა არ მოიძებნა
                             </td>
                           </tr>
                         )}

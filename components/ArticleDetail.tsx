@@ -3,7 +3,6 @@ import React, { useEffect, useState } from 'react';
 import { Article, User as UserType } from '../types';
 import { ArrowLeft, Clock, Tag, User, Facebook, Twitter, Link as LinkIcon, BookOpen, ZoomIn, ZoomOut, ArrowRight, Heart, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, MessageCircle } from 'lucide-react';
 import { CommentSection } from './CommentSection';
-import { ArticleAudioPlayer } from './ArticleAudioPlayer';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { LazyImage } from './LazyImage';
 import { normalizeArticleHtml } from '../utils/articleHtml';
@@ -54,7 +53,7 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
 
   // Find related articles (random 3 from same list, excluding current)
   const relatedArticles = allArticles
-    .filter(a => a.id !== article.id)
+    .filter(a => a.id !== article.id && (a.contentType || 'article') === 'article')
     .sort(() => 0.5 - Math.random())
     .slice(0, 3);
 
@@ -232,9 +231,6 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
             </div>
           </div>
         )}
-
-        {/* Audio Player */}
-        <ArticleAudioPlayer text={`${article.title}. ${article.summary}. ${plainContent}`} />
 
         {/* Content */}
         <div

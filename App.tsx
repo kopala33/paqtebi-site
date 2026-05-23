@@ -37,8 +37,18 @@ import { useArticles } from "./hooks/useArticles";
 import { useBreakingNews } from "./hooks/useBreakingNews";
 import { useBookmarks } from "./hooks/useBookmarks";
 
+const loadArticleDetail = () => import("./components/ArticleDetail");
+const loadLivePage = () => import("./components/LivePage");
+const loadVideoPage = () => import("./components/VideoPage");
+
 const ArticleDetail = React.lazy(() =>
-  import("./components/ArticleDetail").then((m) => ({ default: m.ArticleDetail }))
+  loadArticleDetail().then((m) => ({ default: m.ArticleDetail }))
+);
+const LivePage = React.lazy(() =>
+  loadLivePage().then((m) => ({ default: m.LivePage }))
+);
+const VideoPage = React.lazy(() =>
+  loadVideoPage().then((m) => ({ default: m.VideoPage }))
 );
 const AdminDashboard = React.lazy(() =>
   import("./components/AdminDashboard").then((m) => ({ default: m.AdminDashboard }))
@@ -59,13 +69,39 @@ const ResetPassword = React.lazy(() =>
   import("./components/ResetPassword").then((m) => ({ default: m.ResetPassword }))
 );
 
+const getContentRoute = (article: Article) => {
+  if (article.contentType === "live") return `/live/${article.id}`;
+  if (article.contentType === "video") return `/video/${article.id}`;
+  return `/article/${article.id}`;
+};
+
+const preloadContentRoute = (article: Article) => {
+  if (article.contentType === "live") {
+    void loadLivePage();
+    return;
+  }
+  if (article.contentType === "video") {
+    void loadVideoPage();
+    return;
+  }
+  void loadArticleDetail();
+};
+
+const preloadMenuRoute = (itemIndex: number, linkIndex: number) => {
+  if (itemIndex === 1 && linkIndex === 1) {
+    void loadLivePage();
+  } else if (itemIndex === 1 && (linkIndex === 0 || linkIndex === 2)) {
+    void loadVideoPage();
+  }
+};
+
 /* ─────────────────────────────────────────────────────────────────
    MAIN SITE LAYOUT
 ───────────────────────────────────────────────────────────────── */
 const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home" }) => {
   const navigate = useNavigate();
   const { currentUser, isAdminAuthenticated, logoutPublic, setCurrentUser } = useAuth();
-  const { articles, loading, error, loadAllNews } = useArticles();
+  const { articles, loading, error, loadArticleNews } = useArticles();
   const { breakingNews } = useBreakingNews();
   const { bookmarkedIds } = useBookmarks();
 
@@ -77,7 +113,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  useEffect(() => { loadAllNews(); }, []);
+  useEffect(() => { loadArticleNews(); }, [loadArticleNews]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
@@ -86,9 +122,24 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
   }, []);
 
   const handleArticleClick = useCallback((article: Article) => {
-    navigate(`/article/${article.id}`);
+    navigate(getContentRoute(article));
     window.scrollTo(0, 0);
   }, [navigate]);
+
+  const handleMenuLink = (itemIndex: number, linkIndex: number, link: string) => {
+    setSearchQuery("");
+    setIsSearchOpen(false);
+    if (itemIndex === 1 && linkIndex === 1) {
+      navigate("/live");
+      return;
+    }
+    if (itemIndex === 1 && (linkIndex === 0 || linkIndex === 2)) {
+      navigate("/video");
+      return;
+    }
+    setSelectedCategory(link);
+    navigate("/");
+  };
 
   const handleBackToHome = () => {
     navigate("/");
@@ -96,21 +147,22 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
     setIsSearchOpen(false);
   };
 
-  const explicitHeroArticle = articles.find((a) => a.layout === "hero");
+  const articleOnlyItems = articles.filter((a) => (a.contentType || "article") === "article");
+  const explicitHeroArticle = articleOnlyItems.find((a) => a.layout === "hero");
   const heroArticle = explicitHeroArticle;
   const heroHasArticleContent = Boolean(heroArticle?.content?.replace(/<[^>]*>/g, "").trim());
-  const sidebarArticles = articles.filter((a) => a.layout === "sidebar");
-  const mainFeedArticles = articles.filter(
+  const sidebarArticles = articleOnlyItems.filter((a) => a.layout === "sidebar");
+  const mainFeedArticles = articleOnlyItems.filter(
     (a) => (a.layout === "standard" || !a.layout) && (explicitHeroArticle ? a.id !== explicitHeroArticle.id : true)
   );
 
   const getFilteredArticles = () => {
-    if (viewMode === "saved") return articles.filter((a) => bookmarkedIds.includes(a.id));
+    if (viewMode === "saved") return articleOnlyItems.filter((a) => bookmarkedIds.includes(a.id));
     return mainFeedArticles.filter((article) => {
       const matchesCategory = selectedCategory === FEED_CATEGORIES[0] || article.category === selectedCategory;
       const matchesSearch =
         article.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        article.summary.toLowerCase().includes(searchQuery.toLowerCase());
+        (article.summary || "").toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
   };
@@ -198,10 +250,9 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                         <button
                           key={li}
                           type="button"
-                          onClick={() => {
-                            setSelectedCategory(link);
-                            navigate("/");
-                          }}
+                          onMouseEnter={() => preloadMenuRoute(idx, li)}
+                          onFocus={() => preloadMenuRoute(idx, li)}
+                          onClick={() => handleMenuLink(idx, li, link)}
                           className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-950/25 hover:text-news-accent transition-colors"
                         >
                           <span className="w-1 h-1 bg-news-accent rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -340,11 +391,12 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                       <button
                         key={li}
                         type="button"
+                        onMouseEnter={() => preloadMenuRoute(idx, li)}
+                        onFocus={() => preloadMenuRoute(idx, li)}
                         onClick={() => {
-                          setSelectedCategory(link);
-                          setMobileMenuOpen(false);
-                          navigate("/");
-                        }}
+                            handleMenuLink(idx, li, link);
+                            setMobileMenuOpen(false);
+                          }}
                         className="block w-full text-left px-3 py-2 text-sm text-gray-600 dark:text-gray-300 hover:text-news-accent rounded-lg hover:bg-red-50 dark:hover:bg-red-950/25 transition-colors"
                       >
                         {link}
@@ -396,6 +448,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
               }
               alt={heroArticle?.title || "Main Hero"}
               className="w-full h-full transition-transform duration-700 group-hover:scale-105"
+              loading="eager"
             />
             <div className="hero-overlay absolute inset-0" />
           </div>
@@ -567,7 +620,10 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                     <article
                       key={article.id}
                       className="news-card bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 group cursor-pointer flex flex-col animate-fade-up"
+                      onMouseEnter={() => preloadContentRoute(article)}
+                      onFocus={() => preloadContentRoute(article)}
                       onClick={() => handleArticleClick(article)}
+                      tabIndex={0}
                     >
                       {/* Image */}
                       <div className="relative overflow-hidden aspect-[16/9]">
@@ -654,10 +710,9 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                     <li key={li}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedCategory(link);
-                          navigate("/");
-                        }}
+                        onMouseEnter={() => preloadMenuRoute(i, li)}
+                        onFocus={() => preloadMenuRoute(i, li)}
+                        onClick={() => handleMenuLink(i, li, link)}
                         className="text-sm text-gray-500 hover:text-white transition-colors flex items-center gap-1.5"
                       >
                         <span className="w-1 h-1 bg-news-accent rounded-full" />
@@ -710,7 +765,35 @@ const ArticleDetailPage: React.FC = () => {
         onBack={() => navigate("/")}
         currentUser={currentUser}
         onLoginRequest={() => setIsAuthModalOpen(true)}
-        onNavigateToArticle={(article) => navigate(`/article/${article.id}`)}
+        onNavigateToArticle={(article) => navigate(getContentRoute(article))}
+        isAdmin={isAdminAuthenticated}
+      />
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onLoginSuccess={(user) => setCurrentUser(user)}
+        />
+      )}
+    </Suspense>
+  );
+};
+
+const LiveRoutePage: React.FC = () => (
+  <Suspense fallback={<LoadingSkeleton />}>
+    <LivePage />
+  </Suspense>
+);
+
+const VideoRoutePage: React.FC = () => {
+  const { currentUser, isAdminAuthenticated, setCurrentUser } = useAuth();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  return (
+    <Suspense fallback={<LoadingSkeleton />}>
+      <VideoPage
+        currentUser={currentUser}
+        onLoginRequest={() => setIsAuthModalOpen(true)}
         isAdmin={isAdminAuthenticated}
       />
       {isAuthModalOpen && (
@@ -751,6 +834,10 @@ const AppContent: React.FC = () => (
     <Route path="/" element={<MainSite viewMode="home" />} />
     <Route path="/saved" element={<MainSite viewMode="saved" />} />
     <Route path="/article/:id" element={<ArticleDetailPage />} />
+    <Route path="/live" element={<LiveRoutePage />} />
+    <Route path="/live/:id" element={<LiveRoutePage />} />
+    <Route path="/video" element={<VideoRoutePage />} />
+    <Route path="/video/:id" element={<VideoRoutePage />} />
     <Route path="/admin/login" element={<AdminLoginPage />} />
     <Route path="/admin/register" element={<Suspense fallback={<LoadingSkeleton />}><AdminRegister /></Suspense>} />
     <Route path="/admin/forgot-password" element={<Suspense fallback={<LoadingSkeleton />}><ForgotPassword /></Suspense>} />
