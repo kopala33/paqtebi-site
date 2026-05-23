@@ -1,0 +1,971 @@
+import React, { useState, useEffect } from 'react';
+import { Article, AnalyticsData, Poll } from '../types';
+import { useArticles } from '../hooks/useArticles';
+import { useBreakingNews } from '../hooks/useBreakingNews';
+import { useComments } from '../hooks/useComments';
+import { logoutAdmin, getRegisteredUsers } from '../services/authService';
+import { getPolls, savePoll, deletePoll, setActivePoll } from '../services/storageService';
+import {
+  Plus, Trash2, Edit2, LogOut, Save, X,
+  LayoutDashboard, Monitor, LayoutTemplate, Columns,
+  Megaphone, UploadCloud, Image as ImageIcon, Users,
+  MessageSquare, BarChart3, FileText, CheckCircle,
+  Menu, Search, Bell, TrendingUp, Activity,
+  ChevronRight, Eye, ArrowUpRight,
+  Shield, Zap,
+} from 'lucide-react';
+import { CATEGORY_GROUPS } from '../config';
+import { useToast } from '../context/ToastContext';
+import { sanitizeInput } from '../utils/security';
+import { normalizeArticleHtml } from '../utils/articleHtml';
+import ReactQuill from 'react-quill-new';
+import 'react-quill-new/dist/quill.snow.css';
+
+interface AdminDashboardProps {
+  onLogout: () => void;
+}
+
+type Tab = 'ANALYTICS' | 'ARTICLES' | 'USERS' | 'COMMENTS' | 'POLLS';
+
+/* ── NAV CONFIG ───────────────────────────────────────────────── */
+const NAV_CONFIG: { tab: Tab; icon: any; label: string; badge?: string }[] = [
+  { tab: 'ANALYTICS', icon: BarChart3,    label: 'მიმოხილვა' },
+  { tab: 'ARTICLES',  icon: FileText,     label: 'სტატიები' },
+  { tab: 'USERS',     icon: Users,        label: 'მომხმარებლები' },
+  { tab: 'COMMENTS',  icon: MessageSquare,label: 'კომენტარები' },
+  { tab: 'POLLS',     icon: CheckCircle,  label: 'გამოკითხვები' },
+];
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
+  const { articles, refreshLocalOnly, addArticle, removeArticle } = useArticles();
+  const { breakingNews, addTickerItem, removeTickerItem } = useBreakingNews();
+  const { comments, removeComment } = useComments();
+  const { addToast } = useToast();
+
+  const [activeTab, setActiveTab] = useState<Tab>('ANALYTICS');
+  const [users, setUsers] = useState(getRegisteredUsers());
+  const [polls, setPolls] = useState(getPolls());
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [newBreakingText, setNewBreakingText] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+  const [currentArticle, setCurrentArticle] = useState<Partial<Article>>({});
+  const [isEditingPoll, setIsEditingPoll] = useState(false);
+  const [currentPoll, setCurrentPoll] = useState<Partial<Poll>>({});
+  const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => { refreshLocalOnly(); }, []);
+
+  const handleLogout = () => {
+    logoutAdmin();
+    addToast('სესია დასრულდა', 'info');
+    onLogout();
+  };
+
+  /* ── ARTICLE HANDLERS ─────────────────────────────────────── */
+  const handleCreateNew = () => {
+    setCurrentArticle({
+      id: Date.now().toString(),
+      date: new Date().toLocaleDateString('ka-GE'),
+      imageUrl: '',
+      author: 'ადმინისტრატორი',
+      layout: 'standard',
+      category: 'პოლიტიკა',
+      content: '',
+    });
+    setIsEditing(true);
+  };
+
+  const handleEdit = (article: Article) => {
+    setCurrentArticle(article);
+    setIsEditing(true);
+  };
+
+  const handleDelete = (id: string) => {
+    if (window.confirm('ნამდვილად გსურთ წაშლა?')) {
+      removeArticle(id);
+      addToast('სტატია წაიშალა', 'success');
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const layout = currentArticle.layout || 'standard';
+    const needsArticleBody = layout !== 'hero';
+    const hasContent = Boolean(currentArticle.content?.replace(/<[^>]*>/g, '').trim());
+
+    if (currentArticle.title && (!needsArticleBody || hasContent)) {
+      if (!currentArticle.imageUrl) {
+        currentArticle.imageUrl = `https://picsum.photos/seed/${Date.now()}/800/600`;
+      }
+      const safeArticle = {
+        ...currentArticle,
+        layout,
+        title: sanitizeInput(currentArticle.title),
+        summary: sanitizeInput(currentArticle.summary || ''),
+        author: sanitizeInput(currentArticle.author || 'Admin'),
+        category: sanitizeInput(currentArticle.category || 'მთავარი'),
+        content: needsArticleBody
+          ? normalizeArticleHtml(currentArticle.content || '')
+          : '',
+      } as Article;
+      try {
+        await addArticle(safeArticle);
+        addToast('სტატია წარმატებით შეინახა', 'success');
+        setIsEditing(false);
+      } catch (err) {
+        addToast('შენახვისას მოხდა შეცდომა', 'error');
+      }
+    } else {
+      addToast(needsArticleBody ? 'შეავსეთ სათაური და სრული შინაარსი' : 'შეავსეთ ბანერის სათაური', 'error');
+    }
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCurrentArticle({ ...currentArticle, imageUrl: reader.result as string });
+        addToast('სურათი აიტვირთა', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleAddBreakingNews = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newBreakingText.trim()) {
+      addTickerItem(sanitizeInput(newBreakingText.trim()));
+      setNewBreakingText('');
+      addToast('სიახლე დაემატა ლენტას', 'success');
+    }
+  };
+
+  const analytics: AnalyticsData = {
+    totalArticles: articles.length,
+    totalUsers: users.length,
+    totalComments: comments.length,
+    totalViews: articles.length * 145 + 500,
+  };
+
+  const filteredArticles = articles.filter((a) =>
+    a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.category.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const currentLayout = currentArticle.layout || 'standard';
+  const isHeroLayout = currentLayout === 'hero';
+  const isSidebarLayout = currentLayout === 'sidebar';
+
+  const quillModules = {
+    toolbar: [
+      [{ header: [1, 2, 3, false] }],
+      ['bold', 'italic', 'underline', 'strike'],
+      [{ list: 'ordered' }, { list: 'bullet' }],
+      ['link', 'clean'],
+    ],
+  };
+
+  const tabLabel = NAV_CONFIG.find((n) => n.tab === activeTab)?.label || '';
+
+  /* ────────────────────────────────────────────────────────────
+     LAYOUT
+  ──────────────────────────────────────────────────────────── */
+  return (
+    <div className="flex h-screen font-sans" style={{ background: '#f0f2f5' }}>
+
+      {/* ── SIDEBAR (Desktop) ──────────────────────────────────── */}
+      <aside
+        className="hidden md:flex w-64 flex-col flex-shrink-0 z-20"
+        style={{ background: 'linear-gradient(180deg, #0d0d0d 0%, #141414 100%)', borderRight: '1px solid rgba(255,255,255,0.05)' }}
+      >
+        {/* Logo */}
+        <div className="p-6 flex items-center gap-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+          <div className="w-10 h-10 bg-gradient-to-br from-news-accent to-red-800 rounded-xl flex items-center justify-center shadow-lg flex-shrink-0">
+            <span className="text-white font-black text-xl">P</span>
+          </div>
+          <div>
+            <div className="text-white font-black text-base tracking-tight">Paqtebi</div>
+            <div className="text-xs text-gray-600 uppercase tracking-widest">Admin</div>
+          </div>
+        </div>
+
+        {/* Admin badge */}
+        <div className="mx-4 mt-4 mb-2 flex items-center gap-2.5 px-3 py-2.5 rounded-xl" style={{ background: 'rgba(220,38,38,0.1)', border: '1px solid rgba(220,38,38,0.15)' }}>
+          <Shield size={14} className="text-news-accent flex-shrink-0" />
+          <div>
+            <div className="text-white text-xs font-semibold">ადმინისტრატორი</div>
+            <div className="text-gray-600 text-[10px]">სრული წვდომა</div>
+          </div>
+          <div className="ml-auto w-2 h-2 bg-green-400 rounded-full animate-pulse" />
+        </div>
+
+        {/* Nav */}
+        <nav className="flex-1 py-3 overflow-y-auto">
+          <div className="px-4 py-2 text-[10px] text-gray-700 uppercase tracking-widest font-bold">მენიუ</div>
+          {NAV_CONFIG.map(({ tab, icon: Icon, label }) => (
+            <button
+              key={tab}
+              onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); if (tab === 'POLLS') setPolls(getPolls()); }}
+              className={`admin-nav-item w-full text-left ${activeTab === tab ? 'active' : ''}`}
+            >
+              <Icon size={17} className="flex-shrink-0" />
+              <span>{label}</span>
+              {activeTab === tab && <ChevronRight size={14} className="ml-auto text-news-accent opacity-60" />}
+            </button>
+          ))}
+        </nav>
+
+        {/* Logout */}
+        <div className="p-4" style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
+          <button
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-500 hover:text-red-400 transition-all"
+            style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)' }}
+          >
+            <LogOut size={16} />
+            სისტემიდან გასვლა
+          </button>
+        </div>
+      </aside>
+
+      {/* ── MOBILE TOP BAR ────────────────────────────────────── */}
+      <div
+        className="md:hidden fixed top-0 left-0 right-0 z-50 flex justify-between items-center px-4 py-3"
+        style={{ background: '#0d0d0d', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 bg-gradient-to-br from-news-accent to-red-800 rounded-lg flex items-center justify-center">
+            <span className="text-white font-black text-base">P</span>
+          </div>
+          <span className="text-white font-bold text-sm">Paqtebi Admin</span>
+        </div>
+        <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-gray-400 hover:text-white p-1">
+          {isMobileMenuOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+      </div>
+
+      {/* Mobile Menu Overlay */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-40 pt-14" style={{ background: '#0d0d0d' }}>
+          <nav className="p-4 space-y-1">
+            {NAV_CONFIG.map(({ tab, icon: Icon, label }) => (
+              <button
+                key={tab}
+                onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); }}
+                className={`admin-nav-item w-full text-left ${activeTab === tab ? 'active' : ''}`}
+              >
+                <Icon size={17} />
+                <span>{label}</span>
+              </button>
+            ))}
+            <button onClick={handleLogout} className="admin-nav-item w-full text-left text-red-500">
+              <LogOut size={17} />
+              სისტემიდან გასვლა
+            </button>
+          </nav>
+        </div>
+      )}
+
+      {/* ── MAIN ──────────────────────────────────────────────── */}
+      <main className="flex-1 flex flex-col overflow-hidden pt-14 md:pt-0">
+
+        {/* Top Bar */}
+        <header className="bg-white flex-shrink-0 flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid #e5e7eb', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+          <div>
+            <h1 className="text-xl font-bold text-gray-900">{tabLabel}</h1>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {new Date().toLocaleDateString('ka-GE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-2 px-3 py-2 rounded-xl text-sm" style={{ background: '#f8fafc', border: '1.5px solid #e5e7eb' }}>
+              <Search size={15} className="text-gray-400" />
+              <input
+                type="text"
+                placeholder="ძებნა..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="bg-transparent outline-none text-gray-700 w-48 text-sm"
+                style={{ fontFamily: 'Noto Sans Georgian, sans-serif' }}
+              />
+            </div>
+            <button className="relative w-9 h-9 flex items-center justify-center rounded-xl hover:bg-gray-100 transition-colors text-gray-500">
+              <Bell size={17} />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-news-accent rounded-full" />
+            </button>
+            <div className="w-9 h-9 bg-gradient-to-br from-news-accent to-red-700 rounded-xl flex items-center justify-center text-white text-sm font-bold cursor-pointer shadow-sm">
+              A
+            </div>
+          </div>
+        </header>
+
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto p-6 md:p-8">
+
+          {/* ── ANALYTICS TAB ────────────────────────────────── */}
+          {activeTab === 'ANALYTICS' && (
+            <div className="space-y-8 animate-fade-up">
+              {/* Stat Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 stagger">
+                {[
+                  { label: 'სტატიები', value: analytics.totalArticles, icon: FileText, color: '#3b82f6', bg: '#eff6ff', change: '+12%', up: true },
+                  { label: 'მომხმარებლები', value: analytics.totalUsers, icon: Users, color: '#8b5cf6', bg: '#f5f3ff', change: '+5%', up: true },
+                  { label: 'კომენტარები', value: analytics.totalComments, icon: MessageSquare, color: '#f59e0b', bg: '#fffbeb', change: '0%', up: false },
+                  { label: 'ნახვები', value: analytics.totalViews.toLocaleString(), icon: Eye, color: '#10b981', bg: '#f0fdf4', change: '+24%', up: true },
+                ].map((stat, i) => (
+                  <div key={i} className="stat-card animate-fade-up">
+                    <div className="flex items-start justify-between mb-4">
+                      <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: stat.bg, color: stat.color }}>
+                        <stat.icon size={20} />
+                      </div>
+                      <span className={`badge text-xs font-bold ${stat.up ? 'badge-green' : 'bg-gray-100 text-gray-500'}`}>
+                        {stat.up ? '↑' : '→'} {stat.change}
+                      </span>
+                    </div>
+                    <div className="text-3xl font-black text-gray-900 mb-1">{stat.value}</div>
+                    <div className="text-sm text-gray-500">{stat.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Quick actions */}
+              <div>
+                <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-4">სწრაფი მოქმედებები</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  {[
+                    { icon: Plus, label: 'ახალი სტატია', desc: 'გამოაქვეყნე ახალი მასალა', action: () => { setActiveTab('ARTICLES'); handleCreateNew(); }, color: '#dc2626', bg: '#fef2f2' },
+                    { icon: Users, label: 'მომხმარებლები', desc: 'ნახე დარეგისტრირებულები', action: () => setActiveTab('USERS'), color: '#8b5cf6', bg: '#f5f3ff' },
+                    { icon: Activity, label: 'Breaking News', desc: 'განაახლე ახალი ამბები', action: () => setActiveTab('ARTICLES'), color: '#f59e0b', bg: '#fffbeb' },
+                  ].map((item, i) => (
+                    <button
+                      key={i}
+                      onClick={item.action}
+                      className="stat-card text-left group hover:scale-[1.02] transition-transform"
+                    >
+                      <div className="flex items-center gap-4 mb-3">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: item.bg, color: item.color }}>
+                          <item.icon size={18} />
+                        </div>
+                        <ArrowUpRight size={16} className="ml-auto text-gray-300 group-hover:text-gray-500 transition-colors" />
+                      </div>
+                      <div className="font-bold text-gray-800 text-sm">{item.label}</div>
+                      <div className="text-xs text-gray-400 mt-0.5">{item.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Recent articles */}
+              <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <div className="flex items-center gap-2">
+                    <TrendingUp size={16} className="text-news-accent" />
+                    <h3 className="font-bold text-gray-800">ბოლო სტატიები</h3>
+                  </div>
+                  <button onClick={() => setActiveTab('ARTICLES')} className="text-xs text-news-accent font-bold hover:underline flex items-center gap-1">
+                    ყველა <ChevronRight size={13} />
+                  </button>
+                </div>
+                <div className="divide-y divide-gray-50">
+                  {articles.slice(0, 5).map((article) => (
+                    <div key={article.id} className="flex items-center gap-4 px-6 py-3 hover:bg-gray-50 transition-colors">
+                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
+                        {article.imageUrl && <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-semibold text-gray-800 truncate">{article.title}</div>
+                        <div className="text-xs text-gray-400">{article.category} · {article.date}</div>
+                      </div>
+                      <span className={`badge ${article.layout === 'hero' ? 'badge-hero' : article.layout === 'sidebar' ? 'badge-sidebar' : 'badge-feed'}`}>
+                        {article.layout === 'hero' ? 'ბანერი' : article.layout === 'sidebar' ? 'გვერდი' : 'სიახლე'}
+                      </span>
+                    </div>
+                  ))}
+                  {articles.length === 0 && (
+                    <div className="py-12 text-center text-gray-400 text-sm">სტატიები არ არის</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── ARTICLES TAB ─────────────────────────────────── */}
+          {activeTab === 'ARTICLES' && (
+            isEditing ? (
+              /* ── ARTICLE EDITOR ─────────────────────────── */
+              <div className="bg-white rounded-2xl overflow-hidden animate-slide-right" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center justify-between px-8 py-5" style={{ borderBottom: '1px solid #f3f4f6', background: '#fafafa' }}>
+                  <div>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-red-50 text-news-accent flex items-center justify-center">
+                        {isHeroLayout ? <Monitor size={19} /> : isSidebarLayout ? <Columns size={19} /> : <LayoutTemplate size={19} />}
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-gray-900">
+                          {isHeroLayout ? 'მთავარი ბანერის მართვა' : isSidebarLayout ? 'გვერდითი ბლოკის მასალა' : 'ახალი ამბის რედაქტირება'}
+                        </h3>
+                        <p className="text-xs text-gray-400 mt-0.5">
+                          {isHeroLayout ? 'შეავსეთ მხოლოდ ბანერის სათაური და სურათი' : 'შეავსეთ სტატიისთვის საჭირო ველები'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <button onClick={() => setIsEditing(false)} className="btn-ghost p-2 text-gray-400 hover:text-red-500">
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSave} className="p-8 space-y-8">
+                  {/* Layout selector */}
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-3">მასალის ტიპი</label>
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                      {[
+                        { id: 'hero', icon: Monitor, label: 'მთავარი ბანერი', desc: 'ზედა დიდი სტატია' },
+                        { id: 'standard', icon: LayoutTemplate, label: 'ბოლო სიახლეები', desc: 'ჩვეულებრივი სტატია' },
+                        { id: 'sidebar', icon: Columns, label: 'გვერდითი ბლოკი', desc: 'მარჯვენა სვეტი' },
+                      ].map(({ id, icon: Icon, label, desc }) => (
+                        <label
+                          key={id}
+                          onClick={() => setCurrentArticle({ ...currentArticle, layout: id as any })}
+                          className={`cursor-pointer rounded-xl p-5 flex items-center gap-4 text-left transition-all duration-200 min-h-[104px] ${
+                            currentLayout === id
+                              ? 'bg-red-50 border-2 border-news-accent shadow-sm'
+                              : 'border-2 border-gray-100 hover:border-gray-200 hover:bg-gray-50'
+                          }`}
+                        >
+                          <input type="radio" className="sr-only" name="layout" value={id} onChange={() => {}} checked={currentLayout === id} />
+                          <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${currentLayout === id ? 'bg-white text-news-accent' : 'bg-gray-50 text-gray-400'}`}>
+                            <Icon size={22} />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="block font-bold text-sm text-gray-800">{label}</span>
+                            <span className="block text-xs text-gray-400 mt-1 leading-relaxed">{desc}</span>
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Title & Category */}
+                  <div className={`grid grid-cols-1 ${isHeroLayout ? '' : 'md:grid-cols-2'} gap-5`}>
+                    <div>
+                      <label className="block text-sm font-bold text-gray-700 mb-2">
+                        {isHeroLayout ? 'ბანერის სათაური *' : 'სათაური *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={currentArticle.title || ''}
+                        onChange={(e) => setCurrentArticle({ ...currentArticle, title: e.target.value })}
+                        className="form-input"
+                        placeholder={isHeroLayout ? 'შეიყვანეთ ბანერის სათაური...' : 'შეიყვანეთ სათაური...'}
+                      />
+                    </div>
+                    {!isHeroLayout && (
+                      <div>
+                        <label className="block text-sm font-bold text-gray-700 mb-2">კატეგორია</label>
+                        <select
+                          value={currentArticle.category || ''}
+                          onChange={(e) => setCurrentArticle({ ...currentArticle, category: e.target.value })}
+                          className="form-input"
+                        >
+                          <option value="" disabled>აირჩიეთ კატეგორია</option>
+                          {Object.entries(CATEGORY_GROUPS).map(([group, items]) => (
+                            <optgroup key={group} label={group}>
+                              {items.map((item) => <option key={item} value={item}>{item}</option>)}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Summary */}
+                  {!isHeroLayout && (
+                    <div>
+                      <label className="block text-sm font-bold text-gray-700 mb-2">მოკლე აღწერა *</label>
+                      <textarea
+                        required
+                        rows={3}
+                        value={currentArticle.summary || ''}
+                        onChange={(e) => setCurrentArticle({ ...currentArticle, summary: e.target.value })}
+                        className="form-input resize-none"
+                        placeholder={isSidebarLayout ? 'მოკლე ტექსტი გვერდითი ბლოკისთვის...' : 'გამოჩნდება მთავარ გვერდზე...'}
+                      />
+                    </div>
+                  )}
+
+                  {/* Image Upload */}
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">
+                      {isHeroLayout ? 'ბანერის სურათი' : 'მთავარი სურათი'}
+                    </label>
+                    <div className="rounded-xl overflow-hidden" style={{ border: '2px dashed #e5e7eb' }}>
+                      {currentArticle.imageUrl ? (
+                        <div className="relative group">
+                          <img src={currentArticle.imageUrl} alt="Preview" className={`w-full object-cover ${isHeroLayout ? 'h-80' : 'h-56'}`} />
+                          {isHeroLayout && (
+                            <div className="absolute inset-x-0 bottom-0 p-6 bg-gradient-to-t from-black/80 to-transparent">
+                              <div className="max-w-2xl text-white font-black text-2xl leading-tight">
+                                {currentArticle.title || 'ბანერის სათაური'}
+                              </div>
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => setCurrentArticle({ ...currentArticle, imageUrl: '' })}
+                              className="flex items-center gap-2 bg-white text-red-500 px-4 py-2 rounded-lg text-sm font-bold shadow-lg"
+                            >
+                              <Trash2 size={16} /> სურათის წაშლა
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className={`${isHeroLayout ? 'py-16' : 'py-10'} flex flex-col items-center justify-center text-center bg-gray-50`}>
+                          <UploadCloud size={40} className="text-gray-300 mb-3" />
+                          <p className="text-sm font-semibold text-gray-500 mb-4">
+                            {isHeroLayout ? 'ატვირთეთ ფართო ბანერის სურათი' : 'ატვირთეთ ფოტო ან გამოიყენეთ შემთხვევითი'}
+                          </p>
+                          <div className="flex gap-3">
+                            <label className="btn-primary cursor-pointer text-sm">
+                              <ImageIcon size={15} />
+                              ფოტოს არჩევა
+                              <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setCurrentArticle({ ...currentArticle, imageUrl: `https://picsum.photos/seed/${Date.now()}/800/600` })}
+                              className="btn-secondary text-sm"
+                            >
+                              <Zap size={15} />
+                              შემთხვევითი
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Rich Text */}
+                  {!isHeroLayout && (
+                    <div>
+                      <label className="block text-sm font-bold text-gray-700 mb-2">სრული შინაარსი</label>
+                      <div className="rounded-xl overflow-hidden" style={{ border: '1.5px solid #e5e7eb' }}>
+                        <ReactQuill
+                          theme="snow"
+                          value={currentArticle.content || ''}
+                          onChange={(content) => setCurrentArticle({ ...currentArticle, content })}
+                          modules={quillModules}
+                          className="h-80 mb-12"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-between pt-6" style={{ borderTop: '1px solid #f3f4f6' }}>
+                    <button type="button" onClick={() => setIsEditing(false)} className="btn-secondary">
+                      გაუქმება
+                    </button>
+                    <button type="submit" className="btn-primary">
+                      <Save size={16} />
+                      {isHeroLayout ? 'ბანერის შენახვა' : 'შენახვა და გამოქვეყნება'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              /* ── ARTICLES LIST ─────────────────────────────── */
+              <div className="space-y-6 animate-fade-up">
+                {/* Breaking News */}
+                <div className="bg-white rounded-2xl p-6" style={{ border: '1px solid #e5e7eb' }}>
+                  <div className="flex items-center gap-2 mb-4">
+                    <div className="w-8 h-8 bg-red-50 rounded-lg flex items-center justify-center">
+                      <Megaphone size={16} className="text-news-accent" />
+                    </div>
+                    <h3 className="font-bold text-gray-800">Breaking News Ticker</h3>
+                  </div>
+                  <form onSubmit={handleAddBreakingNews} className="flex gap-3 mb-4">
+                    <input
+                      type="text"
+                      value={newBreakingText}
+                      onChange={(e) => setNewBreakingText(e.target.value)}
+                      placeholder="დაამატეთ ახალი ამბავი..."
+                      className="form-input flex-1"
+                    />
+                    <button type="submit" className="btn-primary px-4">
+                      <Plus size={18} />
+                    </button>
+                  </form>
+                  {breakingNews.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {breakingNews.map((item) => (
+                        <div key={item.id} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium" style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+                          <span>{item.text}</span>
+                          <button onClick={() => removeTickerItem(item.id)} className="hover:text-red-900 transition-colors">
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Articles Table */}
+                <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                  <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid #f3f4f6' }}>
+                    <h3 className="font-bold text-gray-800">სტატიების სია <span className="text-gray-400 font-normal text-sm ml-1">({filteredArticles.length})</span></h3>
+                    <button onClick={handleCreateNew} className="btn-primary text-sm">
+                      <Plus size={16} />
+                      ახალი სტატია
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>სტატუსი</th>
+                          <th>სურათი</th>
+                          <th>სათაური</th>
+                          <th>კატეგორია</th>
+                          <th>თარიღი</th>
+                          <th style={{ textAlign: 'right' }}>მოქმედება</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredArticles.map((article) => (
+                          <tr key={article.id} className="group">
+                            <td>
+                              <span className={`badge ${article.layout === 'hero' ? 'badge-hero' : article.layout === 'sidebar' ? 'badge-sidebar' : 'badge-feed'}`}>
+                                {article.layout === 'hero' ? 'ბანერი' : article.layout === 'sidebar' ? 'გვერდი' : 'სიახლე'}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="w-11 h-11 rounded-lg overflow-hidden bg-gray-100">
+                                {article.imageUrl && <img src={article.imageUrl} alt="" className="w-full h-full object-cover" />}
+                              </div>
+                            </td>
+                            <td style={{ maxWidth: '260px' }}>
+                              <div className="font-semibold text-gray-800 truncate">{article.title}</div>
+                            </td>
+                            <td>
+                              <span className="text-sm text-gray-500">{article.category}</span>
+                            </td>
+                            <td>
+                              <span className="text-sm text-gray-400">{article.date}</span>
+                            </td>
+                            <td>
+                              <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button onClick={() => handleEdit(article)} className="p-2 text-blue-500 hover:bg-blue-50 rounded-lg transition-colors">
+                                  <Edit2 size={15} />
+                                </button>
+                                <button onClick={() => handleDelete(article.id)} className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                        {filteredArticles.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="py-16 text-center text-gray-400">
+                              <FileText size={36} className="mx-auto mb-3 text-gray-200" />
+                              სტატიები არ მოიძებნა
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+
+          {/* ── USERS TAB ─────────────────────────────────────── */}
+          {activeTab === 'USERS' && (
+            <div className="animate-fade-up">
+              <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center gap-3 px-6 py-4" style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <Users size={18} className="text-news-accent" />
+                  <h3 className="font-bold text-gray-800">დარეგისტრირებული მომხმარებლები</h3>
+                  <span className="badge badge-green ml-1">{users.length} სულ</span>
+                </div>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>მომხმარებელი</th>
+                      <th>ელ-ფოსტა</th>
+                      <th style={{ textAlign: 'right' }}>სტატუსი</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {users.map((user, idx) => (
+                      <tr key={idx}>
+                        <td>
+                          <div className="flex items-center gap-3">
+                            <div
+                              className="w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
+                              style={{ background: `hsl(${(idx * 37 + 200) % 360},60%,45%)` }}
+                            >
+                              {user.username[0]?.toUpperCase()}
+                            </div>
+                            <span className="font-semibold text-gray-800">{user.username}</span>
+                          </div>
+                        </td>
+                        <td><span className="text-gray-500">{user.email || '—'}</span></td>
+                        <td style={{ textAlign: 'right' }}>
+                          <span className="badge badge-green">● აქტიური</span>
+                        </td>
+                      </tr>
+                    ))}
+                    {users.length === 0 && (
+                      <tr>
+                        <td colSpan={3} className="py-16 text-center text-gray-400">
+                          <Users size={36} className="mx-auto mb-3 text-gray-200" />
+                          მომხმარებლები არ არის
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* ── COMMENTS TAB ──────────────────────────────────── */}
+          {activeTab === 'COMMENTS' && (
+            <div className="space-y-4 animate-fade-up">
+              {comments.length === 0 ? (
+                <div className="bg-white rounded-2xl py-20 text-center" style={{ border: '2px dashed #e5e7eb' }}>
+                  <MessageSquare size={44} className="mx-auto text-gray-200 mb-4" />
+                  <p className="text-gray-400 font-medium">კომენტარები არ არის</p>
+                </div>
+              ) : (
+                comments.map((comment) => (
+                  <div key={comment.id} className="bg-white rounded-2xl p-5 flex gap-4" style={{ border: '1px solid #e5e7eb' }}>
+                    <div className="w-10 h-10 bg-blue-50 text-blue-500 rounded-xl flex items-center justify-center flex-shrink-0">
+                      <MessageSquare size={18} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <h4 className="font-bold text-gray-800 text-sm">{comment.author}</h4>
+                          <p className="text-xs text-gray-400">{new Date(comment.timestamp).toLocaleString('ka-GE')}</p>
+                        </div>
+                        <button onClick={() => removeComment(comment.id)} className="btn-ghost p-1.5 text-gray-400 hover:text-red-500">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                      <p className="text-sm text-gray-600 leading-relaxed bg-gray-50 rounded-xl p-3" style={{ border: '1px solid #f3f4f6' }}>
+                        {comment.text}
+                      </p>
+                      {comment.articleTitle && (
+                        <div className="mt-2 flex items-center gap-1.5 text-xs text-blue-500 font-medium">
+                          <FileText size={11} />
+                          {comment.articleTitle}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* ── POLLS TAB ─────────────────────────────────────── */}
+          {activeTab === 'POLLS' && (
+            isEditingPoll ? (
+              <div className="max-w-2xl mx-auto bg-white rounded-2xl overflow-hidden animate-slide-right" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center justify-between px-8 py-5" style={{ borderBottom: '1px solid #f3f4f6', background: '#fafafa' }}>
+                  <h3 className="text-lg font-bold text-gray-900">
+                    {currentPoll.id ? 'გამოკითხვის რედაქტირება' : 'ახალი გამოკითხვა'}
+                  </h3>
+                  <button onClick={() => setIsEditingPoll(false)} className="btn-ghost p-2 text-gray-400 hover:text-red-500">
+                    <X size={20} />
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (currentPoll.question && currentPoll.options && currentPoll.options.length >= 2) {
+                      const poll: Poll = {
+                        id: currentPoll.id || Date.now().toString(),
+                        question: sanitizeInput(currentPoll.question),
+                        options: currentPoll.options.map((opt) => ({
+                          id: opt.id || Date.now().toString() + Math.random().toString(36).substr(2, 9),
+                          text: sanitizeInput(opt.text),
+                          votes: opt.votes || 0,
+                        })),
+                        totalVotes: currentPoll.totalVotes || 0,
+                        active: currentPoll.active || false,
+                        createdAt: currentPoll.createdAt || new Date().toISOString(),
+                      };
+                      savePoll(poll);
+                      if (poll.active) setActivePoll(poll.id);
+                      addToast('გამოკითხვა შენახულია', 'success');
+                      setIsEditingPoll(false);
+                      setPolls(getPolls());
+                    } else {
+                      addToast('შეავსეთ ყველა ველი', 'error');
+                    }
+                  }}
+                  className="p-8 space-y-6"
+                >
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">კითხვა</label>
+                    <input
+                      type="text"
+                      required
+                      value={currentPoll.question || ''}
+                      onChange={(e) => setCurrentPoll({ ...currentPoll, question: e.target.value })}
+                      className="form-input"
+                      placeholder="მაგ: მოგწონთ თუ არა..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-3">პასუხები</label>
+                    <div className="space-y-2.5">
+                      {(currentPoll.options || []).map((option, idx) => (
+                        <div key={idx} className="flex gap-2">
+                          <div className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 flex items-center justify-center text-xs font-bold flex-shrink-0 mt-2">
+                            {idx + 1}
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            value={option.text}
+                            onChange={(e) => {
+                              const newOptions = [...(currentPoll.options || [])];
+                              newOptions[idx] = { ...option, text: e.target.value };
+                              setCurrentPoll({ ...currentPoll, options: newOptions });
+                            }}
+                            className="form-input flex-1"
+                            placeholder={`პასუხი ${idx + 1}`}
+                          />
+                          {(currentPoll.options || []).length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const newOptions = (currentPoll.options || []).filter((_, i) => i !== idx);
+                                setCurrentPoll({ ...currentPoll, options: newOptions });
+                              }}
+                              className="btn-ghost p-2 text-red-400 hover:text-red-600 mt-1"
+                            >
+                              <X size={16} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const newOptions = [...(currentPoll.options || []), { id: '', text: '', votes: 0 }];
+                        setCurrentPoll({ ...currentPoll, options: newOptions });
+                      }}
+                      className="mt-3 text-sm font-bold text-news-accent hover:underline flex items-center gap-1"
+                    >
+                      <Plus size={14} /> პასუხის დამატება
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-3 py-4" style={{ borderTop: '1px solid #f3f4f6' }}>
+                    <div
+                      className="relative w-11 h-6 rounded-full cursor-pointer transition-colors flex-shrink-0"
+                      style={{ background: currentPoll.active ? '#dc2626' : '#e5e7eb' }}
+                      onClick={() => setCurrentPoll({ ...currentPoll, active: !currentPoll.active })}
+                    >
+                      <div
+                        className="absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform"
+                        style={{ left: currentPoll.active ? 'calc(100% - 20px)' : '4px' }}
+                      />
+                    </div>
+                    <label className="font-medium text-gray-700 text-sm cursor-pointer" onClick={() => setCurrentPoll({ ...currentPoll, active: !currentPoll.active })}>
+                      გააქტიურება
+                    </label>
+                  </div>
+                  <div className="flex gap-3">
+                    <button type="button" onClick={() => setIsEditingPoll(false)} className="btn-secondary flex-1">
+                      გაუქმება
+                    </button>
+                    <button type="submit" className="btn-primary flex-1 justify-center">
+                      <Save size={16} /> შენახვა
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 animate-fade-up stagger">
+                {/* New Poll card */}
+                <div
+                  onClick={() => {
+                    setCurrentPoll({ id: '', question: '', options: [{ id: '', text: '', votes: 0 }, { id: '', text: '', votes: 0 }], totalVotes: 0, active: false });
+                    setIsEditingPoll(true);
+                  }}
+                  className="rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition-all hover:scale-[1.02] min-h-[160px]"
+                  style={{ border: '2px dashed #e5e7eb', background: '#fafafa' }}
+                  onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.borderColor = '#dc2626'; (e.currentTarget as HTMLElement).style.background = '#fef2f2'; }}
+                  onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.borderColor = '#e5e7eb'; (e.currentTarget as HTMLElement).style.background = '#fafafa'; }}
+                >
+                  <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-sm mb-3">
+                    <Plus size={22} className="text-gray-400" />
+                  </div>
+                  <h3 className="font-bold text-gray-600 text-sm">ახალი გამოკითხვა</h3>
+                </div>
+
+                {polls.map((poll) => (
+                  <div key={poll.id} className="bg-white rounded-2xl p-5 relative group animate-fade-up" style={{ border: '1px solid #e5e7eb' }}>
+                    <div className="absolute top-4 right-4 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => { setCurrentPoll(poll); setIsEditingPoll(true); }} className="p-1.5 bg-gray-100 rounded-lg hover:bg-blue-50 text-blue-500 transition-colors">
+                        <Edit2 size={14} />
+                      </button>
+                      <button onClick={() => { if (window.confirm('წავშალოთ?')) { deletePoll(poll.id); setPolls(getPolls()); } }} className="p-1.5 bg-gray-100 rounded-lg hover:bg-red-50 text-red-500 transition-colors">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 mb-3">
+                      {poll.active ? (
+                        <span className="badge badge-green flex items-center gap-1"><CheckCircle size={11} /> აქტიური</span>
+                      ) : (
+                        <button
+                          onClick={() => { setActivePoll(poll.id); setPolls(getPolls()); addToast('გააქტიურდა', 'success'); }}
+                          className="badge bg-gray-100 text-gray-500 hover:bg-gray-200 cursor-pointer transition-colors"
+                        >
+                          გააქტიურება
+                        </button>
+                      )}
+                      <span className="text-xs text-gray-400">{poll.totalVotes} ხმა</span>
+                    </div>
+                    <h3 className="font-bold text-gray-800 text-sm mb-4 line-clamp-2">{poll.question}</h3>
+                    <div className="space-y-2">
+                      {poll.options.slice(0, 3).map((opt, i) => (
+                        <div key={i}>
+                          <div className="flex justify-between text-xs text-gray-600 mb-1">
+                            <span className="truncate">{opt.text}</span>
+                            <span className="font-bold text-gray-800 ml-2">{opt.votes}</span>
+                          </div>
+                          <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-news-accent rounded-full transition-all"
+                              style={{ width: poll.totalVotes > 0 ? `${(opt.votes / poll.totalVotes) * 100}%` : '0%' }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      {poll.options.length > 3 && <div className="text-xs text-gray-400 pt-1">+ {poll.options.length - 3} სხვა</div>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          )}
+
+        </div>
+      </main>
+    </div>
+  );
+};

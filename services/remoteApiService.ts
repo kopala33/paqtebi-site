@@ -1,0 +1,568 @@
+import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { Article, Comment, BreakingNewsItem, User } from "../types";
+import { DATABASE_CONFIG } from "../config/database";
+
+/**
+ * Service class for handling all API/database operations with Supabase
+ */
+class RemoteApiService {
+  private supabase: SupabaseClient | null = null;
+  private readonly LOCAL_STORAGE_KEY = "paqtebi_articles";
+  private readonly COMMENT_STORAGE_KEY = "paqtebi_comments";
+  private readonly BREAKING_NEWS_STORAGE_KEY = "paqtebi_breaking_news";
+  private readonly USER_STORAGE_KEY = "paqtebi_users";
+
+  constructor() {
+    if (!DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      this.supabase = createClient(
+        DATABASE_CONFIG.SUPABASE_URL,
+        DATABASE_CONFIG.SUPABASE_ANON_KEY,
+      );
+    }
+  }
+
+  /**
+   * Fetch all articles from the database
+   */
+  async fetchArticles(): Promise<Article[]> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const stored = localStorage.getItem(this.LOCAL_STORAGE_KEY);
+        return stored ? JSON.parse(stored) : [];
+      } catch (error) {
+        console.error("Error fetching articles from localStorage:", error);
+        return [];
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.ARTICLES)
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        throw new Error(`Error fetching articles: ${error.message}`);
+      }
+
+      return data as Article[];
+    } catch (error) {
+      console.error("Error in fetchArticles:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Insert a new article into the database
+   */
+  async insertArticle(article: Omit<Article, "id">): Promise<Article | null> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const articles = await this.fetchArticles();
+        const newArticle = {
+          ...article,
+          id: Date.now().toString(),
+        } as Article;
+
+        const existingIndex = articles.findIndex((a) => a.id === newArticle.id);
+        if (existingIndex >= 0) {
+          articles[existingIndex] = newArticle;
+        } else {
+          articles.unshift(newArticle);
+        }
+        localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(articles));
+
+        return newArticle;
+      } catch (error) {
+        console.error("Error inserting article to localStorage:", error);
+        return null;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.ARTICLES)
+        .insert([
+          {
+            ...article,
+            created_at: new Date().toISOString(),
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Error inserting article: ${error.message}`);
+      }
+
+      return data as Article;
+    } catch (error) {
+      console.error("Error in insertArticle:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Update an existing article
+   */
+  async updateArticle(
+    id: string,
+    article: Partial<Article>,
+  ): Promise<Article | null> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const articles = await this.fetchArticles();
+        const index = articles.findIndex((a) => a.id === id);
+
+        if (index === -1) {
+          return null;
+        }
+
+        articles[index] = { ...articles[index], ...article } as Article;
+        localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(articles));
+
+        return articles[index];
+      } catch (error) {
+        console.error("Error updating article in localStorage:", error);
+        return null;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.ARTICLES)
+        .update(article)
+        .eq("id", id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Error updating article: ${error.message}`);
+      }
+
+      return data as Article;
+    } catch (error) {
+      console.error("Error in updateArticle:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Delete an article by ID
+   */
+  async deleteArticle(id: string): Promise<boolean> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const articles = await this.fetchArticles();
+        const filtered = articles.filter((a) => a.id !== id);
+        localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(filtered));
+
+        return true;
+      } catch (error) {
+        console.error("Error deleting article from localStorage:", error);
+        return false;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.ARTICLES)
+        .delete()
+        .eq("id", id);
+
+      if (error) {
+        throw new Error(`Error deleting article: ${error.message}`);
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Error in deleteArticle:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Fetch comments for an article or all comments
+   */
+  async fetchComments(articleId?: string): Promise<Comment[]> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const stored = localStorage.getItem(this.COMMENT_STORAGE_KEY);
+        let comments: Comment[] = stored ? JSON.parse(stored) : [];
+
+        if (articleId) {
+          comments = comments.filter((c) => c.articleId === articleId);
+        }
+
+        // Add article titles for admin panel convenience
+        const articles = await this.fetchArticles();
+        comments = comments.map((comment) => {
+          const article = articles.find((a) => a.id === comment.articleId);
+          return {
+            ...comment,
+            articleTitle: article ? article.title : undefined,
+          };
+        });
+
+        return comments;
+      } catch (error) {
+        console.error("Error fetching comments from localStorage:", error);
+        return [];
+      }
+    }
+
+    // Use Supabase
+    try {
+      let query = this.supabase!
+        .from(DATABASE_CONFIG.TABLES.COMMENTS)
+        .select("*")
+        .order("timestamp", { ascending: false });
+
+      if (articleId) {
+        query = query.eq("article_id", articleId);
+      }
+
+      const { data, error } = await query;
+
+      if (error) {
+        throw new Error(`Error fetching comments: ${error.message}`);
+      }
+
+      // Add article titles for admin panel convenience
+      const comments = data as Comment[];
+      const articles = await this.fetchArticles();
+
+      return comments.map((comment) => {
+        const article = articles.find((a) => a.id === comment.articleId);
+        return {
+          ...comment,
+          articleTitle: article ? article.title : undefined,
+        };
+      });
+    } catch (error) {
+      console.error("Error in fetchComments:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Insert a new comment
+   */
+  async insertComment(
+    comment: Omit<Comment, "id" | "timestamp">,
+  ): Promise<Comment | null> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const comments = await this.fetchComments();
+        const newComment = {
+          ...comment,
+          id: Date.now().toString(),
+          timestamp: Date.now(),
+        } as Comment;
+
+        comments.push(newComment);
+        localStorage.setItem(
+          this.COMMENT_STORAGE_KEY,
+          JSON.stringify(comments),
+        );
+
+        // Add article title for admin panel
+        const articles = await this.fetchArticles();
+        const article = articles.find((a) => a.id === comment.articleId);
+        if (article) {
+          newComment.articleTitle = article.title;
+        }
+
+        return newComment;
+      } catch (error) {
+        console.error("Error inserting comment to localStorage:", error);
+        return null;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.COMMENTS)
+        .insert([
+          {
+            ...comment,
+            timestamp: Date.now(),
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Error inserting comment: ${error.message}`);
+      }
+
+      // Add article title for admin panel
+      const newComment = data as Comment;
+      const articles = await this.fetchArticles();
+      const article = articles.find((a) => a.id === comment.articleId);
+      if (article) {
+        newComment.articleTitle = article.title;
+      }
+
+      return newComment;
+    } catch (error) {
+      console.error("Error in insertComment:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Delete a comment by ID
+   */
+  async deleteComment(id: string): Promise<boolean> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const comments = await this.fetchComments();
+        const filtered = comments.filter((c) => c.id !== id);
+        localStorage.setItem(
+          this.COMMENT_STORAGE_KEY,
+          JSON.stringify(filtered),
+        );
+
+        return true;
+      } catch (error) {
+        console.error("Error deleting comment from localStorage:", error);
+        return false;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.COMMENTS)
+        .delete()
+        .eq("id", id);
+
+      if (error) {
+        throw new Error(`Error deleting comment: ${error.message}`);
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Error in deleteComment:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Add a reaction to a comment
+   */
+  async addReaction(id: string, reaction: string): Promise<boolean> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      try {
+        const comments = await this.fetchComments();
+        const comment = comments.find(c => c.id === id);
+        if (comment) {
+          comment.reactions = comment.reactions || {};
+          comment.reactions[reaction] = (comment.reactions[reaction] || 0) + 1;
+          localStorage.setItem(this.COMMENT_STORAGE_KEY, JSON.stringify(comments));
+          return true;
+        }
+        return false;
+      } catch (error) {
+        console.error("Error adding reaction to localStorage:", error);
+        return false;
+      }
+    }
+
+    try {
+      const { data: comment, error: fetchError } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.COMMENTS)
+        .select("reactions")
+        .eq("id", id)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      const reactions = comment?.reactions || {};
+      reactions[reaction] = (reactions[reaction] || 0) + 1;
+
+      const { error: updateError } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.COMMENTS)
+        .update({ reactions })
+        .eq("id", id);
+
+      if (updateError) throw updateError;
+      return true;
+    } catch (error) {
+      console.error("Error in addReaction:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Fetch breaking news items
+   */
+  async fetchBreakingNews(): Promise<BreakingNewsItem[]> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const stored = localStorage.getItem(this.BREAKING_NEWS_STORAGE_KEY);
+        return stored ? JSON.parse(stored) : [];
+      } catch (error) {
+        console.error("Error fetching breaking news from localStorage:", error);
+        return [];
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.BREAKING_NEWS)
+        .select("*")
+        .eq("active", true)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        throw new Error(`Error fetching breaking news: ${error.message}`);
+      }
+
+      return data as BreakingNewsItem[];
+    } catch (error) {
+      console.error("Error in fetchBreakingNews:", error);
+      return [];
+    }
+  }
+
+  /**
+   * Insert a new breaking news item
+   */
+  async insertBreakingNews(text: string): Promise<BreakingNewsItem | null> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const breakingNews = await this.fetchBreakingNews();
+        const newItem = {
+          id: Date.now().toString(),
+          text,
+          active: true,
+        } as BreakingNewsItem;
+
+        breakingNews.push(newItem);
+        localStorage.setItem(
+          this.BREAKING_NEWS_STORAGE_KEY,
+          JSON.stringify(breakingNews),
+        );
+
+        return newItem;
+      } catch (error) {
+        console.error("Error inserting breaking news to localStorage:", error);
+        return null;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.BREAKING_NEWS)
+        .insert([
+          {
+            text,
+            active: true,
+            created_at: new Date().toISOString(),
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Error inserting breaking news: ${error.message}`);
+      }
+
+      return data as BreakingNewsItem;
+    } catch (error) {
+      console.error("Error in insertBreakingNews:", error);
+      return null;
+    }
+  }
+
+  /**
+   * Delete a breaking news item
+   */
+  async deleteBreakingNews(id: string): Promise<boolean> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const breakingNews = await this.fetchBreakingNews();
+        const filtered = breakingNews.filter((b) => b.id !== id);
+        localStorage.setItem(
+          this.BREAKING_NEWS_STORAGE_KEY,
+          JSON.stringify(filtered),
+        );
+
+        return true;
+      } catch (error) {
+        console.error("Error deleting breaking news from localStorage:", error);
+        return false;
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.BREAKING_NEWS)
+        .delete()
+        .eq("id", id);
+
+      if (error) {
+        throw new Error(`Error deleting breaking news: ${error.message}`);
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Error in deleteBreakingNews:", error);
+      return false;
+    }
+  }
+
+  /**
+   * Fetch registered users
+   */
+  async fetchUsers(): Promise<User[]> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      // Fallback to localStorage
+      try {
+        const stored = localStorage.getItem(this.USER_STORAGE_KEY);
+        return stored ? JSON.parse(stored) : [];
+      } catch (error) {
+        console.error("Error fetching users from localStorage:", error);
+        return [];
+      }
+    }
+
+    // Use Supabase
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.USERS)
+        .select("username, email, created_at");
+
+      if (error) {
+        throw new Error(`Error fetching users: ${error.message}`);
+      }
+
+      return data as User[];
+    } catch (error) {
+      console.error("Error in fetchUsers:", error);
+      return [];
+    }
+  }
+}
+
+export default new RemoteApiService();
