@@ -12,7 +12,7 @@ import {
   MessageSquare, BarChart3, FileText, CheckCircle,
   Menu, Search, Bell, TrendingUp, Activity,
   ChevronRight, Eye, ArrowUpRight,
-  Shield, Zap,
+  Shield, Zap, PlayCircle, Radio,
 } from 'lucide-react';
 import { CATEGORY_GROUPS } from '../config';
 import { useToast } from '../context/ToastContext';
@@ -70,6 +70,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       author: 'ადმინისტრატორი',
       layout: 'standard',
       category: 'პოლიტიკა',
+      contentType: 'article',
+      videoProvider: 'youtube',
+      isLive: false,
+      liveStatus: 'scheduled',
       content: '',
     });
     setIsEditing(true);
@@ -90,20 +94,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const layout = currentArticle.layout || 'standard';
+    const contentType = currentArticle.contentType || 'article';
+    const isVideoType = contentType === 'video' || contentType === 'live';
     const needsArticleBody = layout !== 'hero';
     const hasContent = Boolean(currentArticle.content?.replace(/<[^>]*>/g, '').trim());
+    const hasVideoUrl = Boolean(currentArticle.videoUrl?.trim());
 
-    if (currentArticle.title && (!needsArticleBody || hasContent)) {
+    if (contentType === 'live') {
+      if (!currentArticle.title?.trim() || !hasVideoUrl) {
+        addToast(!hasVideoUrl ? 'შეავსეთ ლაივის ბმული' : 'შეავსეთ სათაური', 'error');
+        return;
+      }
+
+      const liveArticle = {
+        date: currentArticle.date || new Date().toLocaleDateString('ka-GE'),
+        author: sanitizeInput(currentArticle.author || 'ადმინისტრატორი'),
+        layout,
+        title: sanitizeInput(currentArticle.title),
+        category: 'ლაივი',
+        contentType: 'live',
+        videoUrl: sanitizeInput(currentArticle.videoUrl || ''),
+        videoProvider: currentArticle.videoProvider || 'youtube',
+        isLive: true,
+        liveStatus: currentArticle.liveStatus || 'live',
+        imageUrl: '',
+        content: '',
+        summary: '',
+      } as Article;
+
+      try {
+        await addArticle(liveArticle);
+        addToast('ლაივი წარმატებით შეინახა', 'success');
+        setIsEditing(false);
+      } catch (err) {
+        addToast('ლაივის შენახვა ვერ მოხერხდა', 'error');
+      }
+      return;
+    }
+
+    if (currentArticle.title && (!isVideoType || hasVideoUrl) && (!needsArticleBody || isVideoType || hasContent)) {
       if (!currentArticle.imageUrl) {
         currentArticle.imageUrl = `https://picsum.photos/seed/${Date.now()}/800/600`;
       }
       const safeArticle = {
         ...currentArticle,
         layout,
+        imageUrl: currentArticle.imageUrl || '',
         title: sanitizeInput(currentArticle.title),
         summary: sanitizeInput(currentArticle.summary || ''),
         author: sanitizeInput(currentArticle.author || 'Admin'),
         category: sanitizeInput(currentArticle.category || 'მთავარი'),
+        contentType,
+        videoUrl: isVideoType ? sanitizeInput(currentArticle.videoUrl || '') : '',
+        videoProvider: isVideoType ? currentArticle.videoProvider || 'youtube' : undefined,
+        isLive: contentType === 'live' ? true : Boolean(currentArticle.isLive),
+        liveStatus: isVideoType ? currentArticle.liveStatus || (contentType === 'live' ? 'live' : 'scheduled') : undefined,
         content: needsArticleBody
           ? normalizeArticleHtml(currentArticle.content || '')
           : '',
@@ -116,7 +161,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
         addToast('შენახვისას მოხდა შეცდომა', 'error');
       }
     } else {
-      addToast(needsArticleBody ? 'შეავსეთ სათაური და სრული შინაარსი' : 'შეავსეთ ბანერის სათაური', 'error');
+      addToast(isVideoType && !hasVideoUrl ? 'შეავსეთ ვიდეოს/ლაივის ბმული' : needsArticleBody ? 'შეავსეთ სათაური და სრული შინაარსი' : 'შეავსეთ ბანერის სათაური', 'error');
     }
   };
 
@@ -154,6 +199,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   );
 
   const currentLayout = currentArticle.layout || 'standard';
+  const currentContentType = currentArticle.contentType || 'article';
+  const isVideoType = currentContentType === 'video' || currentContentType === 'live';
+  const isLiveContent = currentContentType === 'live';
   const isHeroLayout = currentLayout === 'hero';
   const isSidebarLayout = currentLayout === 'sidebar';
 
@@ -449,8 +497,95 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                     </div>
                   </div>
 
+                  {/* Content Type */}
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">კონტენტის ტიპი</label>
+                    <select
+                      value={currentContentType}
+                      onChange={(e) => {
+                        const nextType = e.target.value as Article['contentType'];
+                        setCurrentArticle({
+                          ...currentArticle,
+                          contentType: nextType,
+                          isLive: nextType === 'live' ? true : currentArticle.isLive || false,
+                          liveStatus: nextType === 'live' ? currentArticle.liveStatus || 'live' : currentArticle.liveStatus || 'scheduled',
+                          videoProvider: currentArticle.videoProvider || 'youtube',
+                        });
+                      }}
+                      className="form-input max-w-sm"
+                    >
+                      <option value="article">article</option>
+                      <option value="video">video</option>
+                      <option value="live">live</option>
+                    </select>
+                  </div>
+
+                  {isVideoType && (
+                    <div className={`rounded-xl p-5 space-y-5 ${isLiveContent ? 'bg-red-50' : 'bg-gray-50'}`} style={{ border: isLiveContent ? '1.5px solid #fecaca' : '1.5px solid #e5e7eb' }}>
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-red-50 text-news-accent flex items-center justify-center">
+                          {currentContentType === 'live' ? <Radio size={19} /> : <PlayCircle size={19} />}
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-bold text-gray-800">{isLiveContent ? 'Live URL და სტატუსი' : 'ვიდეო პარამეტრები'}</h4>
+                          <p className="text-xs text-gray-400 mt-0.5">{isLiveContent ? 'ლაივის მთავარი ველია ბმული - აქ ჩასვით სტრიმის მისამართი' : 'ჩასვით YouTube, Facebook ან სხვა ვიდეოს ბმული'}</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <div className={isLiveContent ? 'md:col-span-2' : ''}>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">{isLiveContent ? 'Live URL *' : 'Video URL *'}</label>
+                          <input
+                            type="url"
+                            required={isVideoType}
+                            value={currentArticle.videoUrl || ''}
+                            onChange={(e) => setCurrentArticle({ ...currentArticle, videoUrl: e.target.value })}
+                            className={`form-input ${isLiveContent ? 'text-base font-semibold bg-white border-news-accent' : ''}`}
+                            placeholder={isLiveContent ? 'https://www.youtube.com/live/...' : 'https://www.youtube.com/watch?v=...'}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">Video Provider</label>
+                          <select
+                            value={currentArticle.videoProvider || 'youtube'}
+                            onChange={(e) => setCurrentArticle({ ...currentArticle, videoProvider: e.target.value as Article['videoProvider'] })}
+                            className="form-input"
+                          >
+                            <option value="youtube">youtube</option>
+                            <option value="facebook">facebook</option>
+                            <option value="custom">custom</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <label className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 cursor-pointer" style={{ border: '1px solid #e5e7eb' }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(currentArticle.isLive) || currentContentType === 'live'}
+                            onChange={(e) => setCurrentArticle({ ...currentArticle, isLive: e.target.checked })}
+                            className="w-4 h-4 accent-news-accent"
+                          />
+                          <span className="text-sm font-bold text-gray-700">Is Live</span>
+                        </label>
+                        <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">Live Status</label>
+                          <select
+                            value={currentArticle.liveStatus || (currentContentType === 'live' ? 'live' : 'scheduled')}
+                            onChange={(e) => setCurrentArticle({ ...currentArticle, liveStatus: e.target.value as Article['liveStatus'] })}
+                            className="form-input"
+                          >
+                            <option value="scheduled">scheduled</option>
+                            <option value="live">live</option>
+                            <option value="ended">ended</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Title & Category */}
-                  <div className={`grid grid-cols-1 ${isHeroLayout ? '' : 'md:grid-cols-2'} gap-5`}>
+                  <div className={`grid grid-cols-1 ${isHeroLayout || isLiveContent ? '' : 'md:grid-cols-2'} gap-5`}>
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
                         {isHeroLayout ? 'ბანერის სათაური *' : 'სათაური *'}
@@ -464,12 +599,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                         placeholder={isHeroLayout ? 'შეიყვანეთ ბანერის სათაური...' : 'შეიყვანეთ სათაური...'}
                       />
                     </div>
-                    {!isHeroLayout && (
+                    {!isHeroLayout && !isLiveContent && (
                       <div>
                         <label className="block text-sm font-bold text-gray-700 mb-2">კატეგორია</label>
                         <select
                           value={currentArticle.category || ''}
                           onChange={(e) => setCurrentArticle({ ...currentArticle, category: e.target.value })}
+                          required
                           className="form-input"
                         >
                           <option value="" disabled>აირჩიეთ კატეგორია</option>
@@ -484,24 +620,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                   </div>
 
                   {/* Summary */}
-                  {!isHeroLayout && (
+                  {!isHeroLayout && !isLiveContent && (
                     <div>
-                      <label className="block text-sm font-bold text-gray-700 mb-2">მოკლე აღწერა *</label>
+                      <label className="block text-sm font-bold text-gray-700 mb-2">
+                        {isLiveContent ? 'მოკლე აღწერა' : 'მოკლე აღწერა *'}
+                      </label>
                       <textarea
-                        required
+                        required={!isLiveContent}
                         rows={3}
                         value={currentArticle.summary || ''}
                         onChange={(e) => setCurrentArticle({ ...currentArticle, summary: e.target.value })}
                         className="form-input resize-none"
-                        placeholder={isSidebarLayout ? 'მოკლე ტექსტი გვერდითი ბლოკისთვის...' : 'გამოჩნდება მთავარ გვერდზე...'}
+                        placeholder={isLiveContent ? 'სურვილისამებრ მოკლე ტექსტი ლაივის შესახებ...' : isSidebarLayout ? 'მოკლე ტექსტი გვერდითი ბლოკისთვის...' : 'გამოჩნდება მთავარ გვერდზე...'}
                       />
                     </div>
                   )}
 
                   {/* Image Upload */}
+                  {!isLiveContent && (
                   <div>
                     <label className="block text-sm font-bold text-gray-700 mb-2">
-                      {isHeroLayout ? 'ბანერის სურათი' : 'მთავარი სურათი'}
+                      {isHeroLayout ? 'ბანერის სურათი' : isLiveContent ? 'მთავარი სურათი (სურვილისამებრ)' : 'მთავარი სურათი'}
                     </label>
                     <div className="rounded-xl overflow-hidden" style={{ border: '2px dashed #e5e7eb' }}>
                       {currentArticle.imageUrl ? (
@@ -528,7 +667,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                         <div className={`${isHeroLayout ? 'py-16' : 'py-10'} flex flex-col items-center justify-center text-center bg-gray-50`}>
                           <UploadCloud size={40} className="text-gray-300 mb-3" />
                           <p className="text-sm font-semibold text-gray-500 mb-4">
-                            {isHeroLayout ? 'ატვირთეთ ფართო ბანერის სურათი' : 'ატვირთეთ ფოტო ან გამოიყენეთ შემთხვევითი'}
+                            {isHeroLayout ? 'ატვირთეთ ფართო ბანერის სურათი' : isLiveContent ? 'ლაივისთვის სურათი აუცილებელი არ არის' : 'ატვირთეთ ფოტო ან გამოიყენეთ შემთხვევითი'}
                           </p>
                           <div className="flex gap-3">
                             <label className="btn-primary cursor-pointer text-sm">
@@ -549,9 +688,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                       )}
                     </div>
                   </div>
+                  )}
 
                   {/* Rich Text */}
-                  {!isHeroLayout && (
+                  {!isHeroLayout && !isLiveContent && (
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">სრული შინაარსი</label>
                       <div className="rounded-xl overflow-hidden" style={{ border: '1.5px solid #e5e7eb' }}>

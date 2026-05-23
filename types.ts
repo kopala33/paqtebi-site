@@ -5,9 +5,21 @@ export interface Article {
   content: string;
   author: string;
   category: string;
+  category_slug?: string;
   date: string;
   imageUrl: string;
   layout?: 'hero' | 'standard' | 'sidebar'; // Where to display the article
+
+  // ვიდეო/ლაივ სტრიმინგის დამატებითი ველები
+  contentType?: 'article' | 'video' | 'live';
+  videoUrl?: string;
+  videoProvider?: 'youtube' | 'facebook' | 'custom';
+  videoId?: string;
+  videoThumbnailUrl?: string;
+  videoDuration?: string;
+  isLive?: boolean;
+  liveStatus?: 'scheduled' | 'live' | 'ended';
+  scheduledAt?: string;
 }
 
 export interface Comment {

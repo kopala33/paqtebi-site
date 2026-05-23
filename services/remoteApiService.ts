@@ -21,6 +21,58 @@ class RemoteApiService {
     }
   }
 
+  private mapArticleFromDb(row: any): Article {
+    return {
+      ...row,
+      imageUrl: row.imageUrl ?? row.image_url ?? "",
+      contentType: row.contentType ?? row.content_type ?? "article",
+      videoUrl: row.videoUrl ?? row.video_url ?? "",
+      videoProvider: row.videoProvider ?? row.video_provider ?? undefined,
+      videoId: row.videoId ?? row.video_id ?? undefined,
+      videoThumbnailUrl: row.videoThumbnailUrl ?? row.video_thumbnail_url ?? undefined,
+      videoDuration: row.videoDuration ?? row.video_duration ?? undefined,
+      isLive: row.isLive ?? row.is_live ?? false,
+      liveStatus: row.liveStatus ?? row.live_status ?? undefined,
+      scheduledAt: row.scheduledAt ?? row.scheduled_at ?? undefined,
+    } as Article;
+  }
+
+  private mapArticleToDb(article: Partial<Article>): Record<string, any> {
+    const {
+      contentType,
+      videoUrl,
+      videoProvider,
+      videoId,
+      videoThumbnailUrl,
+      videoDuration,
+      isLive,
+      liveStatus,
+      scheduledAt,
+      ...rest
+    } = article;
+
+    const payload: Record<string, any> = {
+      ...rest,
+      content_type: contentType,
+      video_url: videoUrl,
+      video_provider: videoProvider,
+      video_id: videoId,
+      video_thumbnail_url: videoThumbnailUrl,
+      video_duration: videoDuration,
+      is_live: isLive,
+      live_status: liveStatus,
+      scheduled_at: scheduledAt,
+    };
+
+    delete payload.image_url;
+
+    Object.keys(payload).forEach((key) => {
+      if (payload[key] === undefined) delete payload[key];
+    });
+
+    return payload;
+  }
+
   /**
    * Fetch all articles from the database
    */
@@ -47,7 +99,7 @@ class RemoteApiService {
         throw new Error(`Error fetching articles: ${error.message}`);
       }
 
-      return data as Article[];
+      return (data || []).map((row) => this.mapArticleFromDb(row));
     } catch (error) {
       console.error("Error in fetchArticles:", error);
       return [];
@@ -88,7 +140,7 @@ class RemoteApiService {
         .from(DATABASE_CONFIG.TABLES.ARTICLES)
         .insert([
           {
-            ...article,
+            ...this.mapArticleToDb(article),
             created_at: new Date().toISOString(),
           },
         ])
@@ -99,7 +151,7 @@ class RemoteApiService {
         throw new Error(`Error inserting article: ${error.message}`);
       }
 
-      return data as Article;
+      return this.mapArticleFromDb(data);
     } catch (error) {
       console.error("Error in insertArticle:", error);
       return null;
@@ -137,7 +189,7 @@ class RemoteApiService {
     try {
       const { data, error } = await this.supabase!
         .from(DATABASE_CONFIG.TABLES.ARTICLES)
-        .update(article)
+        .update(this.mapArticleToDb(article))
         .eq("id", id)
         .select()
         .single();
@@ -146,7 +198,7 @@ class RemoteApiService {
         throw new Error(`Error updating article: ${error.message}`);
       }
 
-      return data as Article;
+      return this.mapArticleFromDb(data);
     } catch (error) {
       console.error("Error in updateArticle:", error);
       return null;
