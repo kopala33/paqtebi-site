@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { loginAdmin } from '../services/authService';
 import { useToast } from '../context/ToastContext';
 import { Lock, Eye, EyeOff, User, UserPlus, ArrowLeft, Shield } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 export const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -67,9 +68,7 @@ export const Login: React.FC = () => {
         }} />
 
         <div className="relative z-10 text-center">
-          <div className="w-24 h-24 bg-gradient-to-br from-news-accent to-red-800 rounded-3xl mx-auto mb-8 flex items-center justify-center shadow-2xl" style={{ boxShadow: '0 0 60px rgba(220,38,38,0.4)' }}>
-            <span className="text-white font-black text-5xl">P</span>
-          </div>
+          <BrandLogo className="h-24 w-32 mx-auto mb-8 drop-shadow-2xl" />
           <h1 className="text-4xl font-black text-white mb-3 tracking-tight uppercase">Paqtebi</h1>
           <p className="text-gray-400 text-lg mb-10">Admin Control Panel</p>
 
@@ -105,9 +104,7 @@ export const Login: React.FC = () => {
         <div className="w-full max-w-sm">
           {/* Mobile logo */}
           <div className="lg:hidden text-center mb-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-news-accent to-red-800 rounded-2xl mx-auto mb-4 flex items-center justify-center">
-              <span className="text-white font-black text-3xl">P</span>
-            </div>
+            <BrandLogo className="h-16 w-24 mx-auto mb-4" />
             <h1 className="text-2xl font-black text-white uppercase tracking-tight">Paqtebi</h1>
             <p className="text-gray-500 text-sm mt-1">Admin Panel</p>
           </div>

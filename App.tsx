@@ -7,6 +7,7 @@ import DarkModeToggle from "./components/DarkModeToggle";
 import { WeatherWidget } from "./components/WeatherWidget";
 import { CurrencyWidget } from "./components/CurrencyWidget";
 import { LazyImage } from "./components/LazyImage";
+import { BrandLogo } from "./components/BrandLogo";
 import { ArticleExcerpt } from "./components/ArticleExcerpt";
 import { stripHtmlToText } from "./utils/articleHtml";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -227,9 +228,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
               className="flex items-center gap-2.5 cursor-pointer flex-shrink-0"
               onClick={handleBackToHome}
             >
-              <div className="w-9 h-9 bg-news-accent rounded-lg flex items-center justify-center shadow-md">
-                <span className="text-white font-black text-lg leading-none">P</span>
-              </div>
+              <BrandLogo className="h-9 w-12 flex-shrink-0" />
               <div>
                 <span className="text-xl font-black tracking-tight text-news-black dark:text-white uppercase">Paqtebi</span>
                 <div className="text-[9px] text-gray-400 dark:text-gray-500 uppercase tracking-widest leading-none">ქართული სიახლეები</div>
@@ -685,9 +684,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
           <div className="grid grid-cols-1 md:grid-cols-4 gap-10">
             <div className="md:col-span-1">
               <div className="flex items-center gap-2.5 mb-4">
-                <div className="w-9 h-9 bg-news-accent rounded-lg flex items-center justify-center shadow-md">
-                  <span className="text-white font-black text-lg">P</span>
-                </div>
+                <BrandLogo className="h-9 w-12 flex-shrink-0" />
                 <span className="text-xl font-black uppercase tracking-tight">Paqtebi</span>
               </div>
               <p className="text-gray-400 text-sm leading-relaxed">

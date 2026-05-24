@@ -19,6 +19,7 @@ import { useToast } from '../context/ToastContext';
 import { sanitizeInput } from '../utils/security';
 import { normalizeArticleHtml } from '../utils/articleHtml';
 import { LazyImage } from './LazyImage';
+import { BrandLogo } from './BrandLogo';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
 
@@ -223,10 +224,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   const activeContentType = getContentTypeForTab(activeTab);
   const filteredArticles = articles.filter((a) => {
     const articleContentType = a.contentType || 'article';
-    const isStandardArticle = articleContentType === 'article' && (a.layout === 'standard' || !a.layout);
     const matchesType =
       activeTab === 'ARTICLES'
-        ? isStandardArticle
+        ? articleContentType === 'article'
         : !isContentTab(activeTab) || articleContentType === activeContentType;
     const matchesSearch =
       a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -248,7 +248,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       ? 'მართეთ პირდაპირი ეთერის ბმულები და სტატუსი'
       : activeTab === 'VIDEOS'
       ? 'მართეთ გადაცემები, ვიდეოები და არქივი'
-      : 'მართეთ მხოლოდ სტანდარტული ახალი ამბები';
+      : 'მართეთ ახალი ამბები, მთავარი ბანერი და პოპულარული გვერდითი ბლოკი';
   const createButtonLabel =
     activeTab === 'LIVE' ? 'New Live Stream' : activeTab === 'VIDEOS' ? 'New Video' : 'New Article';
 
@@ -276,9 +276,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
       >
         {/* Logo */}
         <div className="p-6 flex items-center gap-3" style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-          <div className="w-10 h-10 bg-gradient-to-br from-news-accent to-red-800 rounded-xl flex items-center justify-center shadow-lg flex-shrink-0">
-            <span className="text-white font-black text-xl">P</span>
-          </div>
+          <BrandLogo className="h-10 w-12 flex-shrink-0" />
           <div>
             <div className="text-white font-black text-base tracking-tight">Paqtebi</div>
             <div className="text-xs text-gray-600 uppercase tracking-widest">Admin</div>
@@ -330,9 +328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
         style={{ background: '#0d0d0d', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
       >
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 bg-gradient-to-br from-news-accent to-red-800 rounded-lg flex items-center justify-center">
-            <span className="text-white font-black text-base">P</span>
-          </div>
+          <BrandLogo className="h-8 w-10 flex-shrink-0" />
           <span className="text-white font-bold text-sm">Paqtebi Admin</span>
         </div>
         <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-gray-400 hover:text-white p-1">
@@ -514,7 +510,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
 
                 <form onSubmit={handleSave} className="p-8 space-y-8">
                   {/* Layout selector */}
-                  {false && currentContentType === 'article' && (
+                  {activeTab === 'ARTICLES' && currentContentType === 'article' && (
                   <div>
                     <label className="block text-sm font-bold text-gray-700 mb-3">მასალის ტიპი</label>
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
