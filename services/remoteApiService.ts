@@ -39,6 +39,8 @@ class RemoteApiService {
 
   private mapArticleToDb(article: Partial<Article>): Record<string, any> {
     const {
+      // camelCase fields that need snake_case mapping
+      imageUrl,
       contentType,
       videoUrl,
       videoProvider,
@@ -48,11 +50,27 @@ class RemoteApiService {
       isLive,
       liveStatus,
       scheduledAt,
+      // Filter out raw DB fields that might have leaked into the object
+      image_url,
+      content_type,
+      video_url,
+      video_provider,
+      video_id,
+      video_thumbnail_url,
+      video_duration,
+      is_live,
+      live_status,
+      scheduled_at,
+      created_at,
+      // id is always stripped — Supabase generates it on insert, passed via .eq() on update
+      id: _id,
+      // rest: title, summary, content, author, category, category_slug, date, layout — stay as-is
       ...rest
-    } = article;
+    } = article as any;
 
     const payload: Record<string, any> = {
       ...rest,
+      imageUrl: imageUrl, // store in imageUrl column instead of image_url
       content_type: contentType,
       video_url: videoUrl,
       video_provider: videoProvider,
@@ -64,8 +82,7 @@ class RemoteApiService {
       scheduled_at: scheduledAt,
     };
 
-    delete payload.image_url;
-
+    // Strip any undefined values
     Object.keys(payload).forEach((key) => {
       if (payload[key] === undefined) delete payload[key];
     });
@@ -78,7 +95,6 @@ class RemoteApiService {
    */
   async fetchArticles(contentType: Article["contentType"] | "all" = "all"): Promise<Article[]> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const stored = localStorage.getItem(this.LOCAL_STORAGE_KEY);
         const articles = stored ? JSON.parse(stored) : [];
@@ -119,7 +135,6 @@ class RemoteApiService {
    */
   async insertArticle(article: Omit<Article, "id">): Promise<Article | null> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const articles = await this.fetchArticles();
         const newArticle = {
@@ -134,7 +149,6 @@ class RemoteApiService {
           articles.unshift(newArticle);
         }
         localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(articles));
-
         return newArticle;
       } catch (error) {
         console.error("Error inserting article to localStorage:", error);
@@ -142,13 +156,13 @@ class RemoteApiService {
       }
     }
 
-    // Use Supabase
+    // Use Supabase — `id` is deleted in mapArticleToDb, so Supabase auto-generates a UUID
     try {
       const { data, error } = await this.supabase!
         .from(DATABASE_CONFIG.TABLES.ARTICLES)
         .insert([
           {
-            ...this.mapArticleToDb(article),
+            ...this.mapArticleToDb(article as Partial<Article>),
             created_at: new Date().toISOString(),
           },
         ])
@@ -174,7 +188,6 @@ class RemoteApiService {
     article: Partial<Article>,
   ): Promise<Article | null> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const articles = await this.fetchArticles();
         const index = articles.findIndex((a) => a.id === id);
@@ -185,7 +198,6 @@ class RemoteApiService {
 
         articles[index] = { ...articles[index], ...article } as Article;
         localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(articles));
-
         return articles[index];
       } catch (error) {
         console.error("Error updating article in localStorage:", error);
@@ -193,7 +205,7 @@ class RemoteApiService {
       }
     }
 
-    // Use Supabase
+    // Use Supabase — `id` is deleted in mapArticleToDb, passed only in .eq()
     try {
       const { data, error } = await this.supabase!
         .from(DATABASE_CONFIG.TABLES.ARTICLES)
@@ -218,12 +230,10 @@ class RemoteApiService {
    */
   async deleteArticle(id: string): Promise<boolean> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const articles = await this.fetchArticles();
         const filtered = articles.filter((a) => a.id !== id);
         localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(filtered));
-
         return true;
       } catch (error) {
         console.error("Error deleting article from localStorage:", error);
@@ -254,7 +264,6 @@ class RemoteApiService {
    */
   async fetchComments(articleId?: string): Promise<Comment[]> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const stored = localStorage.getItem(this.COMMENT_STORAGE_KEY);
         let comments: Comment[] = stored ? JSON.parse(stored) : [];
@@ -263,7 +272,6 @@ class RemoteApiService {
           comments = comments.filter((c) => c.articleId === articleId);
         }
 
-        // Add article titles for admin panel convenience
         const articles = await this.fetchArticles();
         comments = comments.map((comment) => {
           const article = articles.find((a) => a.id === comment.articleId);
@@ -297,7 +305,6 @@ class RemoteApiService {
         throw new Error(`Error fetching comments: ${error.message}`);
       }
 
-      // Add article titles for admin panel convenience
       const comments = data as Comment[];
       const articles = await this.fetchArticles();
 
@@ -321,7 +328,6 @@ class RemoteApiService {
     comment: Omit<Comment, "id" | "timestamp">,
   ): Promise<Comment | null> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const comments = await this.fetchComments();
         const newComment = {
@@ -336,7 +342,6 @@ class RemoteApiService {
           JSON.stringify(comments),
         );
 
-        // Add article title for admin panel
         const articles = await this.fetchArticles();
         const article = articles.find((a) => a.id === comment.articleId);
         if (article) {
@@ -367,7 +372,6 @@ class RemoteApiService {
         throw new Error(`Error inserting comment: ${error.message}`);
       }
 
-      // Add article title for admin panel
       const newComment = data as Comment;
       const articles = await this.fetchArticles();
       const article = articles.find((a) => a.id === comment.articleId);
@@ -387,7 +391,6 @@ class RemoteApiService {
    */
   async deleteComment(id: string): Promise<boolean> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const comments = await this.fetchComments();
         const filtered = comments.filter((c) => c.id !== id);
@@ -395,7 +398,6 @@ class RemoteApiService {
           this.COMMENT_STORAGE_KEY,
           JSON.stringify(filtered),
         );
-
         return true;
       } catch (error) {
         console.error("Error deleting comment from localStorage:", error);
@@ -472,7 +474,6 @@ class RemoteApiService {
    */
   async fetchBreakingNews(): Promise<BreakingNewsItem[]> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const stored = localStorage.getItem(this.BREAKING_NEWS_STORAGE_KEY);
         return stored ? JSON.parse(stored) : [];
@@ -506,7 +507,6 @@ class RemoteApiService {
    */
   async insertBreakingNews(text: string): Promise<BreakingNewsItem | null> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const breakingNews = await this.fetchBreakingNews();
         const newItem = {
@@ -558,7 +558,6 @@ class RemoteApiService {
    */
   async deleteBreakingNews(id: string): Promise<boolean> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const breakingNews = await this.fetchBreakingNews();
         const filtered = breakingNews.filter((b) => b.id !== id);
@@ -566,7 +565,6 @@ class RemoteApiService {
           this.BREAKING_NEWS_STORAGE_KEY,
           JSON.stringify(filtered),
         );
-
         return true;
       } catch (error) {
         console.error("Error deleting breaking news from localStorage:", error);
@@ -597,7 +595,6 @@ class RemoteApiService {
    */
   async fetchUsers(): Promise<User[]> {
     if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
-      // Fallback to localStorage
       try {
         const stored = localStorage.getItem(this.USER_STORAGE_KEY);
         return stored ? JSON.parse(stored) : [];

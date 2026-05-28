@@ -4,13 +4,18 @@ import { Article } from '../types';
 import { LazyImage } from './LazyImage';
 import { ArticleExcerpt } from './ArticleExcerpt';
 import { PollWidget } from './PollWidget';
+import { AiNewsWidget } from './AiNewsWidget';
+import { MostReadWidget } from './MostReadWidget';
+import { ZodiacWidget } from './ZodiacWidget';
 
 interface SidebarProps {
+  articles?: Article[];
   customArticles?: Article[];
+  videos?: Article[];
   onArticleClick?: (article: Article) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = React.memo(({ customArticles = [], onArticleClick }) => {
+export const Sidebar: React.FC<SidebarProps> = React.memo(({ articles = [], customArticles = [], videos = [], onArticleClick }) => {
   const popularPublications = [
     { id: 1, title: "როგორ შეცვალა ხელოვნურმა ინტელექტმა მედიცინა", views: "12.5K" },
     { id: 2, title: "ახალი ეკონომიკური რეფორმები: რას უნდა ველოდოთ", views: "10.2K" },
@@ -18,16 +23,54 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ customArticles = []
     { id: 4, title: "ტექნოლოგიური სტარტაპები საქართველოში", views: "7.1K" },
   ];
 
-  const popularVideos = [
-    { id: 1, title: "ექსკლუზიური ინტერვიუ პრემიერ-მინისტრთან", duration: "12:30" },
-    { id: 2, title: "დრონის კადრები: თბილისი ღამით", duration: "04:15" },
-  ];
+  const videoReports = videos.filter(v => v.category === 'ვიდეო რეპორტაჟები').slice(0, 3);
+  const podcasts = videos.filter(v => v.category === 'პოდკასტები').slice(0, 3);
+  const interesting = videos.filter(v => v.category === 'საინტერესო').slice(0, 3);
+
+  const renderVideoSection = (title: string, items: Article[]) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800">
+        <div className="px-5 py-4 flex items-center gap-2 border-b border-gray-100 dark:border-gray-800">
+          <PlayCircle size={16} className="text-news-accent" />
+          <h3 className="section-title text-sm">{title}</h3>
+        </div>
+        <div className="p-4 space-y-4">
+          {items.map((video) => (
+            <div key={video.id} className="group cursor-pointer" onClick={() => onArticleClick && onArticleClick(video)}>
+              <div className="relative aspect-video bg-gray-100 dark:bg-gray-800 rounded-xl overflow-hidden mb-2">
+                <LazyImage
+                  src={video.videoThumbnailUrl || video.imageUrl}
+                  alt={video.title}
+                  className="w-full h-full transform group-hover:scale-105 transition-transform duration-500"
+                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+                  <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center pl-1 shadow-lg group-hover:scale-110 transition-transform">
+                    <PlayCircle size={20} className="text-news-accent" />
+                  </div>
+                </div>
+              </div>
+              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200 group-hover:text-news-accent transition-colors leading-snug">
+                {video.title}
+              </h4>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-6">
 
       {/* Poll Widget */}
       <PollWidget />
+
+      {/* Most Read */}
+      <MostReadWidget articles={articles} onArticleClick={onArticleClick} />
+
+      {/* Zodiac */}
+      <ZodiacWidget />
 
       {/* Admin-Added Sidebar Articles */}
       {customArticles.length > 0 && (
@@ -101,36 +144,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ customArticles = []
         </div>
       )}
 
-      {/* Video Section */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800">
-        <div className="px-5 py-4 flex items-center gap-2 border-b border-gray-100 dark:border-gray-800">
-          <PlayCircle size={16} className="text-news-accent" />
-          <h3 className="section-title text-sm">ვიდეო</h3>
-        </div>
-        <div className="p-4 space-y-4">
-          {popularVideos.map((video) => (
-            <div key={video.id} className="group cursor-pointer">
-              <div className="relative aspect-video bg-gray-100 dark:bg-gray-800 rounded-xl overflow-hidden mb-2">
-                <LazyImage
-                  src={`https://picsum.photos/seed/video${video.id}/400/250`}
-                  alt="Video thumbnail"
-                  className="w-full h-full transform group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
-                  <div className="w-10 h-10 bg-white rounded-full flex items-center justify-center pl-1 shadow-lg group-hover:scale-110 transition-transform">
-                    <PlayCircle size={20} className="text-news-accent" />
-                  </div>
-                </div>
-                <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-md font-mono">
-                  {video.duration}
-                </div>
-              </div>
-              <h4 className="text-sm font-semibold text-gray-700 dark:text-gray-200 group-hover:text-news-accent transition-colors leading-snug">
-                {video.title}
-              </h4>
-            </div>
-          ))}
-        </div>
+      {/* AI News Widget */}
+      <AiNewsWidget onArticleClick={onArticleClick} />
+
+      {/* Video Sections */}
+      <div className="space-y-6">
+        {renderVideoSection("ვიდეო რეპორტაჟები", videoReports)}
+        {renderVideoSection("პოდკასტები", podcasts)}
+        {renderVideoSection("საინტერესო", interesting)}
       </div>
 
       {/* Ad placeholder */}

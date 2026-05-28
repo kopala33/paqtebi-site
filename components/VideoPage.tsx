@@ -12,12 +12,14 @@ import { LoadingSkeleton } from "./LoadingSkeleton";
 import { NotFound } from "./NotFound";
 
 interface VideoPageProps {
+  category?: string;
+  title?: string;
   currentUser: UserType | null;
   onLoginRequest: () => void;
   isAdmin?: boolean;
 }
 
-export const VideoPage: React.FC<VideoPageProps> = ({ currentUser, onLoginRequest, isAdmin }) => {
+export const VideoPage: React.FC<VideoPageProps> = ({ category, title, currentUser, onLoginRequest, isAdmin }) => {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const [videos, setVideos] = useState<Article[]>([]);
@@ -29,7 +31,8 @@ export const VideoPage: React.FC<VideoPageProps> = ({ currentUser, onLoginReques
     setLoading(true);
     apiService.fetchArticles("video").then((items) => {
       if (!active) return;
-      setVideos(items);
+      const filtered = category ? items.filter((v) => v.category === category) : items;
+      setVideos(filtered);
       setLoading(false);
     });
     return () => {
@@ -82,7 +85,7 @@ export const VideoPage: React.FC<VideoPageProps> = ({ currentUser, onLoginReques
               <PlayCircle size={18} />
               ვიდეო
             </div>
-            <h1 className="text-3xl font-black md:text-5xl">გადაცემები და არქივი</h1>
+            <h1 className="text-3xl font-black md:text-5xl">{title || "გადაცემები და არქივი"}</h1>
           </div>
 
           {videos.length === 0 ? (
@@ -94,7 +97,10 @@ export const VideoPage: React.FC<VideoPageProps> = ({ currentUser, onLoginReques
               {videos.map((video) => (
                 <article
                   key={video.id}
-                  onClick={() => navigate(`/video/${video.id}`)}
+                  onClick={() => {
+                    const basePath = category === 'პოდკასტები' ? '/podcasts' : category === 'საინტერესო' ? '/interesting' : '/video-reports';
+                    navigate(`${basePath}/${video.id}`);
+                  }}
                   className="group cursor-pointer overflow-hidden rounded-xl border border-gray-100 bg-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl dark:border-gray-800 dark:bg-gray-900"
                 >
                   <div className="relative aspect-video bg-gray-100 dark:bg-gray-800">
@@ -125,9 +131,12 @@ export const VideoPage: React.FC<VideoPageProps> = ({ currentUser, onLoginReques
     <div className="min-h-screen bg-white text-news-black dark:bg-[#070b14] dark:text-white">
       <header className="sticky top-0 z-20 border-b border-gray-100 bg-white/95 px-4 py-4 backdrop-blur dark:border-gray-800 dark:bg-[#0b0f19]/95 md:px-6">
         <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <button onClick={() => navigate("/video")} className="inline-flex items-center gap-2 text-sm font-bold text-gray-600 hover:text-news-accent dark:text-gray-300">
+          <button onClick={() => {
+            const basePath = category === 'პოდკასტები' ? '/podcasts' : category === 'საინტერესო' ? '/interesting' : '/video-reports';
+            navigate(basePath);
+          }} className="inline-flex items-center gap-2 text-sm font-bold text-gray-600 hover:text-news-accent dark:text-gray-300">
             <ArrowLeft size={18} />
-            ვიდეო არქივი
+            {title || "ვიდეო არქივი"}
           </button>
           <a href="#comments" className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-4 py-2 text-sm font-bold text-gray-600 hover:border-news-accent hover:text-news-accent dark:border-gray-700 dark:text-gray-300">
             <MessageCircle size={16} />

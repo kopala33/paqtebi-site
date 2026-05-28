@@ -16,12 +16,30 @@ export const API_ENDPOINTS = {
 
 // Navigation Structure used by both Header (App.tsx) and Admin Panel (AdminDashboard.tsx)
 export const NAV_ITEMS = [
-  { title: "სიახლენი", links: ["პოლიტიკა", "ეკონომიკა", "საზოგადოება", "მსოფლიო"] },
-  { title: "LAZARE-ITV", links: ["გადაცემები", "პირდაპირი ეთერი", "არქივი"] },
-  { title: "პუბლიკაციები", links: ["ბლოგი", "სტატიები", "მოსაზრებები", "ინტერვიუ"] },
-  { title: "ფოტო/ვიდეო", links: ["ფოტოგალერეა", "ვიდეორეპორტაჟი", "ტექნოლოგიები"] },
-  { title: "ოკუპაცია/დევნილები", links: ["აფხაზეთი", "სამაჩაბლო", "დევნილთა უფლებები"] },
-  { title: "კონტაქტი", links: ["ჩვენს შესახებ", "რეკლამა", "დაგვიკავშირდით"] },
+  {
+    title: "სიახლეები",
+    links: ["საქართველო", "მსოფლიო", "პოლიტიკა", "კრიმინალი", "ეკონომიკა"]
+  },
+  {
+    title: "სპორტი",
+    links: ["ფეხბურთი", "სხვა სპორტი"]
+  },
+  {
+    title: "კულტურა",
+    links: ["კინო/მუსიკა", "ხელოვნება", "ტრადიციები"]
+  },
+  {
+    title: "მეცნიერება",
+    links: ["ტექნოლოგიები", "ჯანმრთელობა"]
+  },
+  {
+    title: "აზრი",
+    links: ["სვეტები", "ინტერვიუები", "ანალიტიკა"]
+  },
+  {
+    title: "მედია",
+    links: ["ვიდეო რეპორტაჟები", "პოდკასტები", "საინტერესო", "LIVE"]
+  },
 ];
 
 // Helper to transform NAV_ITEMS into a Record<string, string[]> for Admin dropdowns
@@ -29,8 +47,33 @@ export const CATEGORY_GROUPS: Record<string, string[]> = {};
 NAV_ITEMS.forEach(item => {
   CATEGORY_GROUPS[item.title] = item.links;
 });
-// Add extra categories that might not be in main nav but are used for filtering
-CATEGORY_GROUPS["სხვა"] = ["კულტურა", "სპორტი"];
 
-// Categories for the Main Feed Filter
-export const FEED_CATEGORIES = ['ყველა', 'პოლიტიკა', 'ეკონომიკა', 'საზოგადოება', 'მსოფლიო', 'ტექნოლოგიები', 'კულტურა', 'სპორტი', 'ინტერვიუ'];
+// Categories for the Main Feed Filter (all subcategories flattened)
+export const FEED_CATEGORIES = [
+  'ყველა',
+  // სიახლეები
+  'საქართველო',
+  'მსოფლიო',
+  'პოლიტიკა',
+  'კრიმინალი',
+  'ეკონომიკა',
+  // სპორტი
+  'ფეხბურთი',
+  'სხვა სპორტი',
+  // კულტურა
+  'კინო/მუსიკა',
+  'ხელოვნება',
+  'ტრადიციები',
+  // მეცნიერება
+  'ტექნოლოგიები',
+  'ჯანმრთელობა',
+  // აზრი
+  'სვეტები',
+  'ინტერვიუები',
+  'ანალიტიკა',
+  // მედია
+  'ვიდეო რეპორტაჟები',
+  'პოდკასტები',
+  'საინტერესო',
+  'LIVE',
+];

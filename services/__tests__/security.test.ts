@@ -1,5 +1,5 @@
 
-import { sanitizeInput, isValidImageUrl } from '../utils/security';
+import { sanitizeInput, isValidImageUrl } from '../../utils/security';
 
 // This is an example of how Unit Tests would be structured using Jest/Vitest
 // To run this in a real environment: npm install vitest --save-dev

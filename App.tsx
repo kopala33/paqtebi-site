@@ -1,6 +1,6 @@
 import React, { useState, useEffect, Suspense, useCallback } from "react";
-import { Routes, Route, useNavigate, useParams } from "react-router-dom";
-import { Article } from "./types";
+import { Routes, Route, useNavigate, useParams, useLocation } from "react-router-dom";
+import { Article, User } from "./types";
 import { LoadingSkeleton } from "./components/LoadingSkeleton";
 import { Sidebar } from "./components/Sidebar";
 import DarkModeToggle from "./components/DarkModeToggle";
@@ -8,6 +8,7 @@ import { WeatherWidget } from "./components/WeatherWidget";
 import { CurrencyWidget } from "./components/CurrencyWidget";
 import { LazyImage } from "./components/LazyImage";
 import { BrandLogo } from "./components/BrandLogo";
+import { LinkedText } from "./components/LinkedText";
 import { ArticleExcerpt } from "./components/ArticleExcerpt";
 import { stripHtmlToText } from "./utils/articleHtml";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -72,7 +73,11 @@ const ResetPassword = React.lazy(() =>
 
 const getContentRoute = (article: Article) => {
   if (article.contentType === "live") return `/live/${article.id}`;
-  if (article.contentType === "video") return `/video/${article.id}`;
+  if (article.contentType === "video") {
+    if (article.category === "პოდკასტები") return `/podcasts/${article.id}`;
+    if (article.category === "საინტერესო") return `/interesting/${article.id}`;
+    return `/video-reports/${article.id}`;
+  }
   return `/article/${article.id}`;
 };
 
@@ -88,12 +93,36 @@ const preloadContentRoute = (article: Article) => {
   void loadArticleDetail();
 };
 
-const preloadMenuRoute = (itemIndex: number, linkIndex: number) => {
-  if (itemIndex === 1 && linkIndex === 1) {
+const LIVE_NAV_LINKS = ["LIVE", "პირდაპირი ეთერი"];
+const VIDEO_NAV_LINKS = ["ვიდეო რეპორტაჟები", "ვიდეორეპორტაჟი"];
+const PODCASTS_NAV_LINKS = ["პოდკასტები", "პოდკასტი"];
+const INTERESTING_NAV_LINKS = ["საინტერესო"];
+
+const preloadMenuRoute = (_itemIndex: number, _linkIndex: number, link: string) => {
+  if (LIVE_NAV_LINKS.includes(link)) {
     void loadLivePage();
-  } else if (itemIndex === 1 && (linkIndex === 0 || linkIndex === 2)) {
+  } else if (VIDEO_NAV_LINKS.includes(link) || PODCASTS_NAV_LINKS.includes(link) || INTERESTING_NAV_LINKS.includes(link)) {
     void loadVideoPage();
   }
+};
+
+const PRIMARY_FEED_CATEGORIES = FEED_CATEGORIES.slice(0, 6);
+const SECONDARY_FEED_CATEGORIES = FEED_CATEGORIES.slice(6);
+const ARTICLE_VIEW_STORAGE_KEY = 'paqtebi_article_views';
+const ARTICLE_VIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const getEffectiveSiteUser = (
+  currentUser: User | null,
+  isAdminAuthenticated: boolean,
+  currentAdmin?: { username?: string; email?: string } | null
+): User | null => {
+  if (currentUser) return currentUser;
+  if (!isAdminAuthenticated) return null;
+
+  return {
+    username: currentAdmin?.username || "Admin",
+    email: currentAdmin?.email,
+  };
 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -102,7 +131,7 @@ const preloadMenuRoute = (itemIndex: number, linkIndex: number) => {
 const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home" }) => {
   const navigate = useNavigate();
   const { currentUser, isAdminAuthenticated, logoutPublic, setCurrentUser } = useAuth();
-  const { articles, loading, error, loadArticleNews } = useArticles();
+  const { articles, loading, error, loadAllNews } = useArticles();
   const { breakingNews } = useBreakingNews();
   const { bookmarkedIds } = useBookmarks();
 
@@ -114,32 +143,92 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
-  useEffect(() => { loadArticleNews(); }, [loadArticleNews]);
+  useEffect(() => { loadAllNews(); }, [loadAllNews]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20);
+    const onScroll = () => {
+      setScrolled(window.scrollY > 20);
+      
+      // Sync sidebar scrolling with main window scrolling
+      const sidebar = document.getElementById('sidebar-scroll');
+      if (sidebar) {
+        // Calculate how far down the page the user has scrolled
+        const maxWindowScroll = document.body.scrollHeight - window.innerHeight;
+        // If there's nowhere to scroll, avoid division by zero
+        if (maxWindowScroll > 0) {
+          const scrollPercentage = window.scrollY / maxWindowScroll;
+          const maxSidebarScroll = sidebar.scrollHeight - sidebar.clientHeight;
+          // Apply the same percentage to the sidebar
+          sidebar.scrollTop = scrollPercentage * maxSidebarScroll;
+        }
+      }
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   const handleArticleClick = useCallback((article: Article) => {
-    navigate(getContentRoute(article));
+    try {
+      const now = Date.now();
+      const raw = localStorage.getItem(ARTICLE_VIEW_STORAGE_KEY);
+      const events = raw ? JSON.parse(raw) : [];
+      const recentEvents = Array.isArray(events)
+        ? events.filter((event) => now - Number(event.timestamp) < ARTICLE_VIEW_WINDOW_MS)
+        : [];
+
+      recentEvents.push({ articleId: article.id, timestamp: now });
+      localStorage.setItem(ARTICLE_VIEW_STORAGE_KEY, JSON.stringify(recentEvents.slice(-300)));
+    } catch {}
+
+    navigate(getContentRoute(article), { state: { article } });
     window.scrollTo(0, 0);
   }, [navigate]);
 
-  const handleMenuLink = (itemIndex: number, linkIndex: number, link: string) => {
+  const handleMenuLink = (_itemIndex: number, _linkIndex: number, link: string) => {
     setSearchQuery("");
     setIsSearchOpen(false);
-    if (itemIndex === 1 && linkIndex === 1) {
+    setMobileMenuOpen(false);
+    if (LIVE_NAV_LINKS.includes(link)) {
       navigate("/live");
       return;
     }
-    if (itemIndex === 1 && (linkIndex === 0 || linkIndex === 2)) {
-      navigate("/video");
+    if (VIDEO_NAV_LINKS.includes(link)) {
+      navigate("/video-reports");
+      return;
+    }
+    if (PODCASTS_NAV_LINKS.includes(link)) {
+      navigate("/podcasts");
+      return;
+    }
+    if (INTERESTING_NAV_LINKS.includes(link)) {
+      navigate("/interesting");
       return;
     }
     setSelectedCategory(link);
     navigate("/");
+    // Scroll to feed section
+    setTimeout(() => {
+      const feed = document.getElementById('feed-section');
+      if (feed) {
+        // Offset for the fixed header
+        const y = feed.getBoundingClientRect().top + window.scrollY - 80;
+        window.scrollTo({ top: y, behavior: 'smooth' });
+      }
+    }, 100);
+  };
+
+  const handleFeedCategoryClick = (cat: string) => {
+    if (
+      LIVE_NAV_LINKS.includes(cat) ||
+      VIDEO_NAV_LINKS.includes(cat) ||
+      PODCASTS_NAV_LINKS.includes(cat) ||
+      INTERESTING_NAV_LINKS.includes(cat)
+    ) {
+      handleMenuLink(0, 0, cat);
+      return;
+    }
+
+    setSelectedCategory(cat);
   };
 
   const handleBackToHome = () => {
@@ -249,8 +338,8 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                         <button
                           key={li}
                           type="button"
-                          onMouseEnter={() => preloadMenuRoute(idx, li)}
-                          onFocus={() => preloadMenuRoute(idx, li)}
+                          onMouseEnter={() => preloadMenuRoute(idx, li, link)}
+                          onFocus={() => preloadMenuRoute(idx, li, link)}
                           onClick={() => handleMenuLink(idx, li, link)}
                           className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-600 dark:text-gray-300 hover:bg-red-50 dark:hover:bg-red-950/25 hover:text-news-accent transition-colors"
                         >
@@ -336,7 +425,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
               {isAdminAuthenticated && (
                 <button
                   onClick={() => navigate("/admin")}
-                  className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-news-accent bg-red-50 rounded-full hover:bg-red-100 transition-colors"
+                  className="hidden sm:flex items-center gap-1.5 rounded-full border border-news-accent/25 bg-news-accent/10 px-3.5 py-2 text-xs font-black uppercase tracking-wide text-news-accent shadow-sm transition-all hover:-translate-y-0.5 hover:border-news-accent hover:bg-news-accent hover:text-white dark:border-news-accent/40 dark:bg-news-accent/15"
                   title="ადმინ პანელი"
                 >
                   <UserCog size={14} />
@@ -382,6 +471,15 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                   <button onClick={logoutPublic} className="text-sm text-gray-400 hover:text-red-500">გასვლა</button>
                 </div>
               )}
+              {isAdminAuthenticated && (
+                <button
+                  onClick={() => { setMobileMenuOpen(false); navigate("/admin"); }}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-news-accent/25 bg-news-accent/10 px-4 py-3 text-sm font-black uppercase tracking-wide text-news-accent transition-all hover:bg-news-accent hover:text-white"
+                >
+                  <UserCog size={16} />
+                  Admin
+                </button>
+              )}
               {NAV_ITEMS.map((item, idx) => (
                 <div key={idx}>
                   <div className="px-3 py-2 font-bold text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider">{item.title}</div>
@@ -390,8 +488,8 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                       <button
                         key={li}
                         type="button"
-                        onMouseEnter={() => preloadMenuRoute(idx, li)}
-                        onFocus={() => preloadMenuRoute(idx, li)}
+                        onMouseEnter={() => preloadMenuRoute(idx, li, link)}
+                        onFocus={() => preloadMenuRoute(idx, li, link)}
                         onClick={() => {
                             handleMenuLink(idx, li, link);
                             setMobileMenuOpen(false);
@@ -420,11 +518,14 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
             <div className="animate-marquee text-xs text-gray-300 font-medium">
               {breakingNews.length > 0
                 ? breakingNews.map((news) => (
-                    <span key={news.id}>
-                      <span className="mx-6 text-news-accent">•</span>
-                      {news.text}
-                    </span>
-                  ))
+                  <span key={news.id}>
+                    <span className="mx-6 text-news-accent">•</span>
+                    <LinkedText
+                      text={news.text}
+                      linkClassName="text-white underline decoration-news-accent/70 underline-offset-4 transition-colors hover:text-news-accent"
+                    />
+                  </span>
+                ))
                 : <span><span className="mx-4 text-news-accent">•</span>კეთილი იყოს თქვენი მობრძანება Paqtebi-ზე</span>
               }
             </div>
@@ -494,7 +595,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
       )}
 
       {/* ── MAIN CONTENT ─────────────────────────────────────────── */}
-      <main className="max-w-screen-xl mx-auto w-full px-4 md:px-6 py-10 flex-1">
+      <main id="feed-section" className="max-w-screen-xl mx-auto w-full px-4 md:px-6 py-10 flex-1">
         {error && (
           <div className="text-center py-12 bg-red-50 dark:bg-red-950/20 rounded-xl mb-8 border border-red-100 dark:border-red-900/40" role="alert">
             <p className="text-red-500 font-medium">{error}</p>
@@ -527,28 +628,62 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                   {!searchQuery && viewMode === "home" && (
                     <div className="w-full">
                       <div
-                        className="grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2 rounded-xl border border-gray-200 bg-gray-50 p-2 shadow-sm dark:border-gray-800 dark:bg-gray-900/80"
+                        className="rounded-2xl border border-gray-200/80 bg-white/70 p-3 shadow-sm backdrop-blur dark:border-gray-800 dark:bg-gray-900/45"
                         role="tablist"
                         aria-label="სიახლეების კატეგორიები"
                       >
-                        {FEED_CATEGORIES.map((cat) => {
-                          const active = selectedCategory === cat;
-                          return (
-                            <button
-                              key={cat}
-                              role="tab"
-                              aria-selected={active}
-                              onClick={() => setSelectedCategory(cat)}
-                              className={`flex min-h-10 w-full items-center justify-center rounded-lg px-3 py-2 text-center text-xs font-extrabold transition-all ${
-                                active
-                                  ? "bg-news-accent text-white shadow-sm"
-                                  : "bg-white text-gray-600 ring-1 ring-gray-100 hover:text-news-black hover:ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-gray-800 dark:hover:bg-gray-800 dark:hover:text-white"
-                              }`}
-                            >
-                              {cat}
-                            </button>
-                          );
-                        })}
+                        <div className="flex flex-col gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {PRIMARY_FEED_CATEGORIES.map((cat) => {
+                              const active = selectedCategory === cat;
+                              return (
+                                <button
+                                  key={cat}
+                                  role="tab"
+                                  aria-selected={active}
+                                  onClick={() => handleFeedCategoryClick(cat)}
+                                  className={`inline-flex min-h-10 items-center justify-center rounded-full px-4 py-2 text-center text-xs font-extrabold transition-all ${
+                                    active
+                                      ? "bg-news-accent text-white shadow-sm shadow-red-900/10"
+                                      : "bg-gray-100/80 text-gray-600 ring-1 ring-gray-200/70 hover:bg-white hover:text-news-black hover:ring-gray-300 dark:bg-gray-950/70 dark:text-gray-300 dark:ring-gray-800 dark:hover:bg-gray-800 dark:hover:text-white"
+                                  }`}
+                                >
+                                  {cat}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <details
+                            className="group border-t border-gray-100 pt-3 dark:border-gray-800"
+                            open={!PRIMARY_FEED_CATEGORIES.includes(selectedCategory)}
+                          >
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-1 py-1 text-xs font-black uppercase tracking-[0.14em] text-gray-400 transition-colors hover:text-news-accent">
+                              <span>გახსენი ყველა კატეგორია</span>
+                              <ChevronDown size={15} className="transition-transform group-open:rotate-180" />
+                            </summary>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {SECONDARY_FEED_CATEGORIES.map((cat) => {
+                                const active = selectedCategory === cat;
+                                return (
+                                  <button
+                                    key={cat}
+                                    role="tab"
+                                    aria-selected={active}
+                                    onClick={() => handleFeedCategoryClick(cat)}
+                                    className={`inline-flex min-h-9 items-center justify-center rounded-full px-3.5 py-1.5 text-center text-[11px] font-bold transition-all ${
+                                      active
+                                        ? "bg-news-accent text-white shadow-sm"
+                                        : "text-gray-500 ring-1 ring-gray-200 hover:bg-gray-50 hover:text-news-black dark:text-gray-400 dark:ring-gray-800 dark:hover:bg-gray-800 dark:hover:text-white"
+                                    }`}
+                                  >
+                                    {cat}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </details>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -670,8 +805,8 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
 
             {/* Sidebar */}
             <aside className="lg:col-span-4">
-              <div className="sticky top-24">
-                <Sidebar customArticles={sidebarArticles} onArticleClick={handleArticleClick} />
+              <div id="sidebar-scroll" className="sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto pr-2 pb-6 scroll-smooth custom-scrollbar">
+                <Sidebar articles={articleOnlyItems} customArticles={sidebarArticles} videos={articles.filter(a => a.contentType === 'video')} onArticleClick={handleArticleClick} />
               </div>
             </aside>
           </div>
@@ -707,8 +842,8 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                     <li key={li}>
                       <button
                         type="button"
-                        onMouseEnter={() => preloadMenuRoute(i, li)}
-                        onFocus={() => preloadMenuRoute(i, li)}
+                        onMouseEnter={() => preloadMenuRoute(i, li, link)}
+                        onFocus={() => preloadMenuRoute(i, li, link)}
                         onClick={() => handleMenuLink(i, li, link)}
                         className="text-sm text-gray-500 hover:text-white transition-colors flex items-center gap-1.5"
                       >
@@ -742,16 +877,20 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
 const ArticleDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { currentUser, isAdminAuthenticated, setCurrentUser } = useAuth();
+  const location = useLocation();
+  const { currentUser, isAdminAuthenticated, currentAdmin, setCurrentUser } = useAuth();
   const { articles, loading, loadAllNews } = useArticles();
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const effectiveUser = getEffectiveSiteUser(currentUser, isAdminAuthenticated, currentAdmin);
 
   useEffect(() => {
     loadAllNews();
   }, [loadAllNews]);
 
-  const article = articles.find((a) => a.id === id);
-  if (loading) return <LoadingSkeleton />;
+  const stateArticle = location.state?.article as Article | undefined;
+  const article = stateArticle || articles.find((a) => a.id === id);
+
+  if (!article && loading) return <LoadingSkeleton />;
   if (!article) return <NotFound />;
 
   return (
@@ -760,9 +899,9 @@ const ArticleDetailPage: React.FC = () => {
         article={article}
         allArticles={articles}
         onBack={() => navigate("/")}
-        currentUser={currentUser}
+        currentUser={effectiveUser}
         onLoginRequest={() => setIsAuthModalOpen(true)}
-        onNavigateToArticle={(article) => navigate(getContentRoute(article))}
+        onNavigateToArticle={(article) => navigate(getContentRoute(article), { state: { article } })}
         isAdmin={isAdminAuthenticated}
       />
       {isAuthModalOpen && (
@@ -782,14 +921,67 @@ const LiveRoutePage: React.FC = () => (
   </Suspense>
 );
 
-const VideoRoutePage: React.FC = () => {
-  const { currentUser, isAdminAuthenticated, setCurrentUser } = useAuth();
+const VideoReportsRoutePage: React.FC = () => {
+  const { currentUser, isAdminAuthenticated, currentAdmin, setCurrentUser } = useAuth();
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const effectiveUser = getEffectiveSiteUser(currentUser, isAdminAuthenticated, currentAdmin);
 
   return (
     <Suspense fallback={<LoadingSkeleton />}>
       <VideoPage
-        currentUser={currentUser}
+        category="ვიდეო რეპორტაჟები"
+        title="ვიდეო რეპორტაჟები"
+        currentUser={effectiveUser}
+        onLoginRequest={() => setIsAuthModalOpen(true)}
+        isAdmin={isAdminAuthenticated}
+      />
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onLoginSuccess={(user) => setCurrentUser(user)}
+        />
+      )}
+    </Suspense>
+  );
+};
+
+const PodcastsRoutePage: React.FC = () => {
+  const { currentUser, isAdminAuthenticated, currentAdmin, setCurrentUser } = useAuth();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const effectiveUser = getEffectiveSiteUser(currentUser, isAdminAuthenticated, currentAdmin);
+
+  return (
+    <Suspense fallback={<LoadingSkeleton />}>
+      <VideoPage
+        category="პოდკასტები"
+        title="პოდკასტები"
+        currentUser={effectiveUser}
+        onLoginRequest={() => setIsAuthModalOpen(true)}
+        isAdmin={isAdminAuthenticated}
+      />
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onLoginSuccess={(user) => setCurrentUser(user)}
+        />
+      )}
+    </Suspense>
+  );
+};
+
+const InterestingRoutePage: React.FC = () => {
+  const { currentUser, isAdminAuthenticated, currentAdmin, setCurrentUser } = useAuth();
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const effectiveUser = getEffectiveSiteUser(currentUser, isAdminAuthenticated, currentAdmin);
+
+  return (
+    <Suspense fallback={<LoadingSkeleton />}>
+      <VideoPage
+        category="საინტერესო"
+        title="საინტერესო"
+        currentUser={effectiveUser}
         onLoginRequest={() => setIsAuthModalOpen(true)}
         isAdmin={isAdminAuthenticated}
       />
@@ -833,8 +1025,14 @@ const AppContent: React.FC = () => (
     <Route path="/article/:id" element={<ArticleDetailPage />} />
     <Route path="/live" element={<LiveRoutePage />} />
     <Route path="/live/:id" element={<LiveRoutePage />} />
-    <Route path="/video" element={<VideoRoutePage />} />
-    <Route path="/video/:id" element={<VideoRoutePage />} />
+    <Route path="/video" element={<VideoReportsRoutePage />} /> {/* Legacy fallback */}
+    <Route path="/video/:id" element={<VideoReportsRoutePage />} />
+    <Route path="/video-reports" element={<VideoReportsRoutePage />} />
+    <Route path="/video-reports/:id" element={<VideoReportsRoutePage />} />
+    <Route path="/podcasts" element={<PodcastsRoutePage />} />
+    <Route path="/podcasts/:id" element={<PodcastsRoutePage />} />
+    <Route path="/interesting" element={<InterestingRoutePage />} />
+    <Route path="/interesting/:id" element={<InterestingRoutePage />} />
     <Route path="/admin/login" element={<AdminLoginPage />} />
     <Route path="/admin/register" element={<Suspense fallback={<LoadingSkeleton />}><AdminRegister /></Suspense>} />
     <Route path="/admin/forgot-password" element={<Suspense fallback={<LoadingSkeleton />}><ForgotPassword /></Suspense>} />

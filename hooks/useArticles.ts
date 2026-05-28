@@ -40,22 +40,26 @@ export const useArticles = () => {
     setError(null);
     try {
       const localNews = await apiService.fetchArticles("all");
-      
-      // 2. Gemini Articles (Fetch only if needed or merge strategy)
-      // Note: In a real app, we might want to cache this or not fetch every time home loads
-      const geminiNews = await fetchCachedGeminiArticles();
-      const geminiWithLayout = geminiNews.map((a) => ({
-        ...a,
-        layout: "standard" as const,
-      }));
-      
-      // 3. Merge
-      setArticles([...localNews, ...geminiWithLayout]);
+      setArticles(localNews);
+      setLoading(false); // Stop loading UI immediately
+
+      // Fetch Gemini articles in background
+      fetchCachedGeminiArticles().then(geminiNews => {
+        const geminiWithLayout = geminiNews.map((a) => ({
+          ...a,
+          layout: "standard" as const,
+        }));
+        setArticles(prev => {
+          const existingIds = new Set(prev.map(p => p.id));
+          const newGemini = geminiWithLayout.filter(g => !existingIds.has(g.id));
+          return [...prev, ...newGemini];
+        });
+      }).catch(err => console.error(err));
+
     } catch (err) {
       setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
       // Fallback to local only
       setArticles(await apiService.fetchArticles());
-    } finally {
       setLoading(false);
     }
   }, []);
@@ -65,18 +69,24 @@ export const useArticles = () => {
     setError(null);
     try {
       const localNews = await apiService.fetchArticles("article");
-      const geminiNews = await fetchCachedGeminiArticles();
-      const geminiWithLayout = geminiNews.map((a) => ({
-        ...a,
-        contentType: "article" as const,
-        layout: "standard" as const,
-      }));
+      setArticles(localNews);
+      setLoading(false);
 
-      setArticles([...localNews, ...geminiWithLayout]);
+      fetchCachedGeminiArticles().then(geminiNews => {
+        const geminiWithLayout = geminiNews.map((a) => ({
+          ...a,
+          layout: "standard" as const,
+        }));
+        setArticles(prev => {
+          const existingIds = new Set(prev.map(p => p.id));
+          const newGemini = geminiWithLayout.filter(g => !existingIds.has(g.id));
+          return [...prev, ...newGemini];
+        });
+      }).catch(err => console.error(err));
+
     } catch (err) {
       setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
       setArticles(await apiService.fetchArticles("article"));
-    } finally {
       setLoading(false);
     }
   }, []);
@@ -91,12 +101,22 @@ export const useArticles = () => {
       if (!savedArticle) {
         throw new Error("Article was not saved");
       }
-      // If we are in admin view, we usually want to see local changes immediately.
-      // If we are in main view, we might want to reload everything.
-      // For simplicity, we refresh from local storage.
       await refreshLocalOnly();
     } catch (error) {
       console.error("Error adding article:", error);
+      throw error;
+    }
+  };
+
+  const updateArticle = async (id: string, article: Partial<Article>) => {
+    try {
+      const saved = await apiService.updateArticle(id, article);
+      if (!saved) {
+        throw new Error("Article was not updated");
+      }
+      await refreshLocalOnly();
+    } catch (error) {
+      console.error("Error updating article:", error);
       throw error;
     }
   };
@@ -122,6 +142,7 @@ export const useArticles = () => {
     loadArticleNews,
     refreshLocalOnly,
     addArticle,
+    updateArticle,
     removeArticle,
   };
 };

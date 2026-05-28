@@ -1,11 +1,13 @@
 
 import React, { useEffect, useState } from 'react';
 import { Article, User as UserType } from '../types';
-import { ArrowLeft, Clock, Tag, User, Facebook, Twitter, Link as LinkIcon, BookOpen, ZoomIn, ZoomOut, ArrowRight, Heart, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, MessageCircle } from 'lucide-react';
+import { ArrowLeft, Clock, Tag, User, Facebook, Twitter, Link as LinkIcon, BookOpen, ZoomIn, ZoomOut, ArrowRight, Heart, ChevronDown, ChevronUp, ThumbsUp, ThumbsDown, MessageCircle, Share2, Copy, Send, Mail, Instagram, Youtube, Music2 } from 'lucide-react';
 import { CommentSection } from './CommentSection';
 import { useBookmarks } from '../hooks/useBookmarks';
 import { LazyImage } from './LazyImage';
 import { normalizeArticleHtml } from '../utils/articleHtml';
+import { summarizeArticle } from '../services/geminiService';
+import { Sparkles, Loader2 } from 'lucide-react';
 
 interface ArticleDetailProps {
   article: Article;
@@ -29,15 +31,53 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
   
   const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md');
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
+  const [generatedSummary, setGeneratedSummary] = useState<string | null>(null);
+  const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
   const [articleReactions, setArticleReactions] = useState({ like: 0, dislike: 0 });
   const { isBookmarked, toggleBookmark } = useBookmarks();
   const articleHtml = normalizeArticleHtml(article.content);
   const plainContent = articleHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
-  // Scroll to top when article changes
+  // Scroll to top when article changes and update Meta tags
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [article.id]);
+
+    // Update document title
+    const originalTitle = document.title;
+    document.title = `${article.title} - Paqtebi`;
+
+    // Helper to set meta tags
+    const setMetaTag = (property: string, content: string) => {
+      let element = document.querySelector(`meta[property="${property}"]`);
+      if (!element) {
+        element = document.createElement('meta');
+        element.setAttribute('property', property);
+        document.head.appendChild(element);
+      }
+      element.setAttribute('content', content);
+      return element;
+    };
+
+    // Set Open Graph tags for Facebook/Twitter sharing
+    const metaTags = [
+      setMetaTag('og:title', article.title),
+      setMetaTag('og:description', article.summary || article.title),
+      setMetaTag('og:image', article.imageUrl),
+      setMetaTag('og:url', window.location.href),
+      setMetaTag('og:type', 'article'),
+    ];
+
+    return () => {
+      // Cleanup meta tags and title when unmounting
+      document.title = originalTitle;
+      metaTags.forEach(tag => {
+        if (tag.parentNode) {
+          tag.parentNode.removeChild(tag);
+        }
+      });
+    };
+  }, [article]);
 
   useEffect(() => {
     try {
@@ -65,8 +105,46 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
     }
   };
 
-  const handleSummaryToggle = () => {
-    setIsSummaryOpen((open) => !open);
+  const handleSummaryToggle = async () => {
+    if (!isSummaryOpen && !article.summary && !generatedSummary) {
+      setIsSummaryOpen(true);
+      setIsGeneratingSummary(true);
+      try {
+        const summary = await summarizeArticle(plainContent || article.title);
+        if (summary) {
+          setGeneratedSummary(summary);
+        } else {
+          setGeneratedSummary("მოკლე შინაარსის გენერირება ვერ მოხერხდა.");
+        }
+      } catch {
+        setGeneratedSummary("მოკლე შინაარსის გენერირება ვერ მოხერხდა.");
+      } finally {
+        setIsGeneratingSummary(false);
+      }
+    } else {
+      setIsSummaryOpen((open) => !open);
+    }
+  };
+
+  const finalSummary = article.summary || generatedSummary;
+
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const encodedShareUrl = encodeURIComponent(shareUrl);
+  const encodedShareTitle = encodeURIComponent(article.title);
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      setShareCopied(false);
+    }
+  };
+
+  const handleCopyAndOpen = async (url: string) => {
+    await handleCopyLink();
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const bookmarked = isBookmarked(article.id);
@@ -135,7 +213,6 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
         <div className="mb-8">
           <div className="flex flex-wrap gap-4 text-sm text-news-accent font-medium mb-4 uppercase tracking-wider">
             <span className="flex items-center gap-1 bg-red-50 dark:bg-red-950/20 px-2 py-1 rounded-sm"><Tag size={14} aria-hidden="true" /> {article.category}</span>
-            <span className="flex items-center gap-1 text-gray-400 dark:text-gray-500"><BookOpen size={14} aria-hidden="true" /> {readTime} წთ კითხვა</span>
             <button
               onClick={handleSummaryToggle}
               aria-expanded={isSummaryOpen}
@@ -166,32 +243,6 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
                     <span>{article.date}</span>
                 </div>
              </div>
-             
-             {/* Social Share Buttons */}
-             <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase mr-2 hidden sm:block text-gray-500 dark:text-gray-400">გაზიარება:</span>
-                <button 
-                    className="w-8 h-8 flex items-center justify-center bg-blue-600 text-white rounded-full hover:bg-blue-700 transition-colors hover:-translate-y-1 transform duration-200 shadow-sm" 
-                    title="Facebook"
-                    aria-label="გაზიარება Facebook-ზე"
-                >
-                    <Facebook size={14} aria-hidden="true" />
-                </button>
-                <button 
-                    className="w-8 h-8 flex items-center justify-center bg-sky-500 text-white rounded-full hover:bg-sky-600 transition-colors hover:-translate-y-1 transform duration-200 shadow-sm" 
-                    title="Twitter"
-                    aria-label="გაზიარება Twitter-ზე"
-                >
-                    <Twitter size={14} aria-hidden="true" />
-                </button>
-                <button 
-                    className="w-8 h-8 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-full hover:bg-gray-300 dark:hover:bg-gray-700 transition-colors hover:-translate-y-1 transform duration-200 shadow-sm" 
-                    title="Copy Link"
-                    aria-label="ბმულის კოპირება"
-                >
-                    <LinkIcon size={14} aria-hidden="true" />
-                </button>
-             </div>
           </div>
         </div>
 
@@ -205,26 +256,32 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
         </div>
 
         {/* AI Summary Display */}
-        {article.summary && isSummaryOpen && (
+        {isSummaryOpen && (
           <div className="mb-8 animate-in fade-in slide-in-from-top-2 duration-500">
-            <div className={`border-l-4 border-news-accent bg-gray-50 dark:bg-gray-800/50 rounded-r-sm transition-all duration-300 overflow-hidden ${isSummaryOpen ? 'max-h-[1000px]' : 'max-h-12'}`}>
+            <div className={`border-l-4 border-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 rounded-r-sm transition-all duration-300 overflow-hidden ${isSummaryOpen ? 'max-h-[1000px]' : 'max-h-12'}`}>
               <div className="p-4">
                 <div className="flex items-center justify-between mb-3">
-                  <div className="article-short-summary-title flex items-center gap-2 text-news-accent font-bold text-sm">
-                    <BookOpen size={16} />
-                    <span>მოკლე შინაარსი</span>
+                  <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-bold text-sm">
+                    <Sparkles size={16} />
+                    <span>AI მოკლე შინაარსი</span>
                   </div>
                   <button
-                    onClick={() => setIsSummaryOpen(!isSummaryOpen)}
-                    className="p-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full transition-colors"
-                    title={isSummaryOpen ? "დაკეტვა" : "გახსნა"}
+                    onClick={() => setIsSummaryOpen(false)}
+                    className="p-1 text-indigo-500 hover:bg-indigo-100 dark:hover:bg-indigo-800/50 rounded-full transition-colors"
+                    title="დაკეტვა"
                   >
-                    {isSummaryOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                    <ChevronUp size={16} />
                   </button>
                 </div>
-                {isSummaryOpen && (
+                
+                {isGeneratingSummary ? (
+                  <div className="flex items-center gap-2 text-indigo-500 dark:text-indigo-400 text-sm py-2">
+                    <Loader2 size={16} className="animate-spin" />
+                    <span>AI აანალიზებს ტექსტს...</span>
+                  </div>
+                ) : (
                   <div className="text-gray-700 dark:text-gray-300 text-sm leading-relaxed space-y-2 whitespace-pre-wrap">
-                    {article.summary}
+                    {finalSummary}
                   </div>
                 )}
               </div>
@@ -237,6 +294,44 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
           className={`article-body max-w-none transition-all duration-300 ${getFontSizeClass()}`}
           dangerouslySetInnerHTML={{ __html: articleHtml }}
         />
+
+        <div className="mt-10 rounded-md border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40 p-5 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="inline-flex items-center gap-2 text-sm font-extrabold text-news-black dark:text-white">
+                <Share2 size={17} className="text-news-accent" />
+                გაზიარება
+              </div>
+              <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">გაუზიარეთ სტატია მეგობრებს ან შეინახეთ ბმული.</div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => handleCopyAndOpen(`https://www.facebook.com/sharer/sharer.php?u=${encodedShareUrl}`)}
+                className="w-11 h-11 flex items-center justify-center bg-[#1877F2] text-white rounded-full hover:bg-blue-700 transition-all hover:-translate-y-1 shadow-sm hover:shadow-md"
+                title="Facebook"
+                aria-label="გაზიარება Facebook-ზე"
+              >
+                <Facebook size={18} aria-hidden="true" />
+              </button>
+              <button
+                onClick={() => handleCopyAndOpen(`https://twitter.com/intent/tweet?url=${encodedShareUrl}&text=${encodedShareTitle}`)}
+                className="w-11 h-11 flex items-center justify-center bg-[#1DA1F2] text-white rounded-full hover:bg-sky-600 transition-all hover:-translate-y-1 shadow-sm hover:shadow-md"
+                title="Twitter"
+                aria-label="გაზიარება Twitter-ზე"
+              >
+                <Twitter size={18} aria-hidden="true" />
+              </button>
+              <button
+                onClick={handleCopyLink}
+                className="w-11 h-11 flex items-center justify-center bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-300 dark:hover:bg-gray-700 transition-all hover:-translate-y-1 shadow-sm hover:shadow-md"
+                title="ბმულის კოპირება"
+                aria-label="ბმულის კოპირება"
+              >
+                {shareCopied ? <span className="text-xs font-bold text-green-600 dark:text-green-500 tracking-tight">Copied</span> : <LinkIcon size={18} aria-hidden="true" />}
+              </button>
+            </div>
+          </div>
+        </div>
 
         <div className="mt-10 rounded-md border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40 p-5 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
