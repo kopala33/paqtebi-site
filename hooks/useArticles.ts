@@ -1,34 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Article } from "../types";
 import apiService from "../services/apiService";
-import { fetchNewsArticles } from "../services/geminiService";
-
-let cachedGeminiArticles: Article[] | null = null;
-let cachedGeminiAt = 0;
-let pendingGeminiRequest: Promise<Article[]> | null = null;
-const GEMINI_CACHE_TTL = 5 * 60_000;
-
-const fetchCachedGeminiArticles = async () => {
-  if (cachedGeminiArticles && Date.now() - cachedGeminiAt < GEMINI_CACHE_TTL) {
-    return cachedGeminiArticles;
-  }
-
-  if (!pendingGeminiRequest) {
-    pendingGeminiRequest = fetchNewsArticles()
-      .then((articles) => {
-        cachedGeminiArticles = articles;
-        cachedGeminiAt = Date.now();
-        pendingGeminiRequest = null;
-        return articles;
-      })
-      .catch((error) => {
-        pendingGeminiRequest = null;
-        throw error;
-      });
-  }
-
-  return pendingGeminiRequest;
-};
 
 export const useArticles = () => {
   const [articles, setArticles] = useState<Article[]>([]);
@@ -41,24 +13,9 @@ export const useArticles = () => {
     try {
       const localNews = await apiService.fetchArticles("all");
       setArticles(localNews);
-      setLoading(false); // Stop loading UI immediately
-
-      // Fetch Gemini articles in background
-      fetchCachedGeminiArticles().then(geminiNews => {
-        const geminiWithLayout = geminiNews.map((a) => ({
-          ...a,
-          layout: "standard" as const,
-        }));
-        setArticles(prev => {
-          const existingIds = new Set(prev.map(p => p.id));
-          const newGemini = geminiWithLayout.filter(g => !existingIds.has(g.id));
-          return [...prev, ...newGemini];
-        });
-      }).catch(err => console.error(err));
-
+      setLoading(false);
     } catch (err) {
       setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
-      // Fallback to local only
       setArticles(await apiService.fetchArticles());
       setLoading(false);
     }
@@ -71,19 +28,6 @@ export const useArticles = () => {
       const localNews = await apiService.fetchArticles("article");
       setArticles(localNews);
       setLoading(false);
-
-      fetchCachedGeminiArticles().then(geminiNews => {
-        const geminiWithLayout = geminiNews.map((a) => ({
-          ...a,
-          layout: "standard" as const,
-        }));
-        setArticles(prev => {
-          const existingIds = new Set(prev.map(p => p.id));
-          const newGemini = geminiWithLayout.filter(g => !existingIds.has(g.id));
-          return [...prev, ...newGemini];
-        });
-      }).catch(err => console.error(err));
-
     } catch (err) {
       setError("ვერ მოხერხდა ახალი ამბების ჩატვირთვა.");
       setArticles(await apiService.fetchArticles("article"));
