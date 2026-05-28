@@ -1,129 +1,147 @@
 import React, { useEffect, useState } from 'react';
+import { ArrowUpRight, Bot, Clock, Sparkles } from 'lucide-react';
 import { Article } from '../types';
 import { fetchAiFocusedNews } from '../services/geminiService';
-import { Bot, Sparkles, ChevronRight, Clock } from 'lucide-react';
 import { LazyImage } from './LazyImage';
 
 interface AiNewsWidgetProps {
   onArticleClick?: (article: Article) => void;
 }
 
+const fallbackAiArticle: Article = {
+  id: 'ai-featured-anthropic-claude-2026',
+  title: 'Anthropic-მა OpenAI-ს გადაასწრო: რატომ გახდა Claude AI ბაზრის ყველაზე ხმაურიანი მოთამაშე',
+  summary:
+    'Claude-ზე მოთხოვნის სწრაფმა ზრდამ Anthropic ხელოვნური ინტელექტის ერთ-ერთ ყველაზე ძვირად შეფასებულ კომპანიად აქცია და AI რბოლაში ახალი ძალთა ბალანსი აჩვენა.',
+  content: `
+    <p>ხელოვნური ინტელექტის ბაზარზე მთავარი ამბავი უკვე მხოლოდ ChatGPT აღარ არის. ბოლო დაფინანსების რაუნდის შემდეგ Anthropic-ის შეფასებამ თითქმის ტრილიონ დოლარს მიუახლოვა, რამაც კომპანია AI ინდუსტრიის ერთ-ერთ ყველაზე გავლენიან მოთამაშედ აქცია. ინვესტორებისთვის მთავარი სიგნალი Claude-ის სწრაფი გავრცელებაა: მოდელი სულ უფრო ხშირად გამოიყენება კოდირებაში, ანალიტიკაში, დოკუმენტებთან მუშაობასა და კორპორაციულ პროცესებში.</p>
+    <p>Anthropic-ის ზრდა საინტერესოა არა მხოლოდ ფინანსური რიცხვებით. კომპანია ცდილობს თავი წარმოაჩინოს, როგორც უფრო ფრთხილი და უსაფრთხო AI ლაბორატორია, რომელიც მოდელების შესაძლებლობებს ეთიკურ კონტროლთან და ბიზნესისთვის სტაბილურ პროდუქტებთან აერთიანებს. სწორედ ამან გახადა Claude განსაკუთრებით მიმზიდველი მსხვილი კომპანიებისთვის, რომლებსაც სურთ AI ყოველდღიურ სამუშაოში ჩართონ, მაგრამ რისკების გარეშე.</p>
+    <p>ეს ამბავი AI ბაზარზე ძალთა განლაგებასაც ცვლის. OpenAI კვლავ ყველაზე ცნობად ბრენდად რჩება, Google და Meta კი საკუთარი მოდელებით აქტიურად აწვებიან ბაზარს, თუმცა Anthropic-ის ასეთი სწრაფი ნახტომი აჩვენებს, რომ მომდევნო ეტაპი მხოლოდ უკეთეს ჩატბოტებზე აღარ იქნება. გამარჯვებული ის კომპანია გახდება, ვინც AI-ს რეალურ სამუშაო პროცესებში ყველაზე საიმედოდ ჩასვამს.</p>
+  `,
+  author: 'Paqtebi AI Desk',
+  category: 'AI სიახლეები',
+  date: '2026-05-29',
+  imageUrl:
+    'https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=900&q=80',
+  layout: 'standard',
+  contentType: 'article',
+};
+
 export const AiNewsWidget: React.FC<AiNewsWidgetProps> = ({ onArticleClick }) => {
-  const [aiArticles, setAiArticles] = useState<Article[]>([]);
+  const [featuredAiArticle, setFeaturedAiArticle] = useState<Article>(fallbackAiArticle);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let mounted = true;
-    // Cache in localStorage to ensure only 3 articles are generated per day
-    const cacheKey = 'paqtebi_ai_news_daily_cache';
+    const cacheKey = 'paqtebi_ai_featured_daily_cache_v2';
+    const today = new Date().toLocaleDateString('ka-GE');
     const cached = localStorage.getItem(cacheKey);
-    
+
     if (cached) {
       try {
         const parsed = JSON.parse(cached);
-        // Check if the cache is from today (same date string)
-        const today = new Date().toDateString();
-        if (parsed.date === today) { 
-          setAiArticles(parsed.data);
+        if (parsed.date === today && parsed.article) {
+          setFeaturedAiArticle(parsed.article);
           setLoading(false);
           return;
         }
-      } catch (e) {}
+      } catch (error) {
+        localStorage.removeItem(cacheKey);
+      }
     }
 
-    const loadNews = async () => {
+    const loadDailyArticle = async () => {
       setLoading(true);
-      const news = await fetchAiFocusedNews();
-      if (mounted) {
-        setAiArticles(news);
-        setLoading(false);
-        if (news.length > 0 && news[0].id !== "ai-mock-1") {
-          // Store with today's date string
-          localStorage.setItem(cacheKey, JSON.stringify({ 
-            data: news, 
-            date: new Date().toDateString() 
-          }));
-        }
-      }
-    };
-    
-    loadNews();
+      const articles = await fetchAiFocusedNews();
+      const article = articles[0] || fallbackAiArticle;
 
-    return () => { mounted = false; };
+      if (!mounted) return;
+
+      setFeaturedAiArticle(article);
+      setLoading(false);
+      localStorage.setItem(cacheKey, JSON.stringify({ date: today, article }));
+    };
+
+    loadDailyArticle();
+
+    return () => {
+      mounted = false;
+    };
   }, []);
+
+  const openArticle = () => {
+    onArticleClick?.(featuredAiArticle);
+  };
 
   if (loading) {
     return (
-      <div className="bg-gradient-to-br from-indigo-50 to-purple-50 dark:from-indigo-950/20 dark:to-purple-950/20 rounded-2xl overflow-hidden border border-indigo-100 dark:border-indigo-900/30 p-5">
-        <div className="flex items-center gap-2 mb-4 animate-pulse">
-          <Bot size={18} className="text-indigo-400" />
-          <div className="h-4 bg-indigo-200 dark:bg-indigo-800/50 rounded w-32"></div>
+      <section className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 shadow-sm p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <span className="w-7 h-7 rounded-lg bg-gray-200 dark:bg-gray-800 animate-pulse" />
+          <span className="h-4 w-24 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
         </div>
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="flex gap-3 animate-pulse">
-              <div className="w-16 h-16 bg-indigo-200 dark:bg-indigo-800/50 rounded-lg flex-shrink-0"></div>
-              <div className="flex-1 space-y-2">
-                <div className="h-3 bg-indigo-200 dark:bg-indigo-800/50 rounded w-full"></div>
-                <div className="h-3 bg-indigo-200 dark:bg-indigo-800/50 rounded w-3/4"></div>
-              </div>
-            </div>
-          ))}
+        <div className="aspect-[16/10] rounded-xl bg-gray-200 dark:bg-gray-800 animate-pulse" />
+        <div className="mt-5 space-y-3">
+          <div className="h-4 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
+          <div className="h-4 w-10/12 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
+          <div className="h-3 w-9/12 rounded bg-gray-200 dark:bg-gray-800 animate-pulse" />
         </div>
-      </div>
+      </section>
     );
   }
 
-  if (aiArticles.length === 0) return null;
-
   return (
-    <div className="bg-gradient-to-br from-indigo-50 to-fuchsia-50 dark:from-indigo-950/30 dark:to-fuchsia-950/20 rounded-2xl overflow-hidden border border-indigo-100 dark:border-indigo-900/40 relative">
-      <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-        <Sparkles size={64} className="text-indigo-500" />
-      </div>
-      
-      <div className="px-5 py-4 flex items-center justify-between border-b border-indigo-100/50 dark:border-indigo-900/30 relative z-10">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-800 shadow-sm">
+      <div className="px-5 py-4 flex items-center justify-between border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-md bg-indigo-600 text-white flex items-center justify-center shadow-md">
-            <Bot size={14} />
-          </div>
-          <h3 className="font-extrabold text-sm text-indigo-950 dark:text-indigo-100 tracking-tight">AI-ს ახალი ამბები</h3>
+          <span className="w-7 h-7 rounded-lg bg-gray-950 dark:bg-white text-white dark:text-gray-950 flex items-center justify-center">
+            <Bot size={15} />
+          </span>
+          <h3 className="font-black text-sm text-gray-950 dark:text-white tracking-tight">
+            AI ამბავი
+          </h3>
         </div>
-        <div className="flex h-2 w-2 rounded-full bg-indigo-500 animate-pulse"></div>
+        <span className="inline-flex items-center gap-1 rounded-full bg-red-50 dark:bg-red-950/30 px-2.5 py-1 text-[10px] font-bold text-news-accent uppercase tracking-wide">
+          <Sparkles size={11} />
+          მთავარი
+        </span>
       </div>
-      
-      <div className="p-4 space-y-4 relative z-10">
-        {aiArticles.map((article, index) => (
-          <article 
-            key={article.id || index}
-            className="group cursor-pointer flex gap-3 p-2 -mx-2 rounded-xl hover:bg-white/60 dark:hover:bg-gray-900/60 transition-all duration-300"
-            onClick={() => onArticleClick && onArticleClick({ ...article, layout: 'standard', contentType: 'article' })}
-          >
-            <div className="w-16 h-16 rounded-lg overflow-hidden bg-indigo-100 dark:bg-indigo-900/50 flex-shrink-0 shadow-sm relative">
-              <LazyImage 
-                src={article.imageUrl} 
-                alt={article.title} 
-                className="w-full h-full object-cover transform group-hover:scale-110 transition-transform duration-500"
-              />
-            </div>
-            <div className="flex-1 min-w-0 flex flex-col justify-center">
-              <h4 className="text-xs font-bold text-gray-800 dark:text-gray-200 leading-snug group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors line-clamp-2">
-                {article.title}
-              </h4>
-              <div className="flex items-center gap-1 text-[10px] text-indigo-600/70 dark:text-indigo-400/70 font-semibold mt-1">
-                <Clock size={10} />
-                <span>{article.date || 'ახლახან'}</span>
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-      
-      <div className="px-5 py-3 bg-indigo-100/30 dark:bg-indigo-950/40 border-t border-indigo-100/50 dark:border-indigo-900/30 flex justify-center">
-        <button className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 uppercase tracking-wider hover:text-indigo-800 dark:hover:text-indigo-300 transition-colors">
-          გენერირებულია AI-ს მიერ <Sparkles size={11} />
-        </button>
-      </div>
-    </div>
+
+      <article
+        className="group cursor-pointer"
+        onClick={openArticle}
+      >
+        <div className="relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-gray-800">
+          <LazyImage
+            src={featuredAiArticle.imageUrl}
+            alt={featuredAiArticle.title}
+            className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500"
+          />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/70 to-transparent" />
+          <div className="absolute left-4 bottom-4">
+            <span className="inline-flex items-center rounded-md bg-white/95 px-2.5 py-1 text-[10px] font-black text-gray-950 shadow-sm">
+              {featuredAiArticle.category}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-5">
+          <div className="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400 mb-2">
+            <Clock size={12} />
+            <span>{featuredAiArticle.date}</span>
+          </div>
+          <h4 className="text-[17px] font-black text-gray-950 dark:text-white leading-snug group-hover:text-news-accent transition-colors">
+            {featuredAiArticle.title}
+          </h4>
+          <p className="mt-3 text-sm leading-relaxed text-gray-600 dark:text-gray-300 line-clamp-4">
+            {featuredAiArticle.summary}
+          </p>
+          <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-black text-news-accent">
+            წაიკითხე სტატია
+            <ArrowUpRight size={14} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+          </div>
+        </div>
+      </article>
+    </section>
   );
 };

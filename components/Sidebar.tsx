@@ -23,9 +23,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({ articles = [], cust
     { id: 4, title: "ტექნოლოგიური სტარტაპები საქართველოში", views: "7.1K" },
   ];
 
-  const videoReports = videos.filter(v => v.category === 'ვიდეო რეპორტაჟები').slice(0, 3);
-  const podcasts = videos.filter(v => v.category === 'პოდკასტები').slice(0, 3);
-  const interesting = videos.filter(v => v.category === 'საინტერესო').slice(0, 3);
+  const videoReports = videos.filter(v => v.category === 'ვიდეო რეპორტაჟები').slice(0, 1);
+  const podcasts = videos.filter(v => v.category === 'პოდკასტები').slice(0, 1);
+  const interesting = videos.filter(v => v.category === 'საინტერესო').slice(0, 1);
 
   const renderVideoSection = (title: string, items: Article[]) => {
     if (items.length === 0) return null;
