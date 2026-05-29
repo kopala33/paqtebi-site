@@ -21,6 +21,8 @@ export const DATABASE_CONFIG = {
     COMMENTS: "comments",
     BREAKING_NEWS: "breaking_news",
     USERS: "users",
+    AD_PLACEMENTS: "ad_placements",
+    AD_INQUIRIES: "ad_inquiries",
   },
 };
 
@@ -73,6 +75,26 @@ export const DATABASE_CONFIG = {
  *   username TEXT UNIQUE NOT NULL,
  *   email TEXT UNIQUE,
  *   password_hash TEXT,
+ *   created_at TIMESTAMP DEFAULT NOW()
+ * );
+ *
+ * -- Create ad placements table
+ * CREATE TABLE ad_placements (
+ *   id TEXT PRIMARY KEY,
+ *   title TEXT,
+ *   image_url TEXT,
+ *   target_url TEXT,
+ *   active BOOLEAN DEFAULT false,
+ *   updated_at TIMESTAMP DEFAULT NOW()
+ * );
+ *
+ * -- Create ad inquiries table
+ * CREATE TABLE ad_inquiries (
+ *   id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+ *   full_name TEXT NOT NULL,
+ *   phone TEXT,
+ *   email TEXT,
+ *   message TEXT NOT NULL,
  *   created_at TIMESTAMP DEFAULT NOW()
  * );
  *

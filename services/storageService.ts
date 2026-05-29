@@ -1,9 +1,10 @@
-import { Article, BreakingNewsItem, Poll } from "../types";
+import { AdPlacement, Article, BreakingNewsItem, Poll } from "../types";
 
 const STORAGE_KEY_ARTICLES = 'paqtebi_articles';
 const STORAGE_KEY_BREAKING_NEWS = 'paqtebi_breaking_news';
 const STORAGE_KEY_POLLS = 'paqtebi_polls';
 const STORAGE_KEY_ACTIVE_POLL = 'paqtebi_active_poll';
+const STORAGE_KEY_AD_PLACEMENT = 'paqtebi_ad_placement';
 
 // --- Articles (CMS) ---
 
@@ -138,4 +139,34 @@ export const updatePollVotes = (pollId: string, optionId: string): void => {
       localStorage.setItem(STORAGE_KEY_POLLS, JSON.stringify(polls));
     }
   }
+};
+
+// --- Sidebar Ad Placement ---
+
+export const getAdPlacement = (): AdPlacement => {
+  const data = localStorage.getItem(STORAGE_KEY_AD_PLACEMENT);
+  if (data) {
+    return JSON.parse(data);
+  }
+
+  return {
+    title: '',
+    imageUrl: '',
+    targetUrl: '',
+    active: false,
+  };
+};
+
+export const saveAdPlacement = (ad: AdPlacement): void => {
+  localStorage.setItem(
+    STORAGE_KEY_AD_PLACEMENT,
+    JSON.stringify({
+      ...ad,
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+};
+
+export const clearAdPlacement = (): void => {
+  localStorage.removeItem(STORAGE_KEY_AD_PLACEMENT);
 };

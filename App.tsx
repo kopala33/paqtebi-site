@@ -753,7 +753,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                   {filteredFeedArticles.map((article) => (
                     <article
                       key={article.id}
-                      className="news-card bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 group cursor-pointer flex flex-col animate-fade-up"
+                      className="news-card bg-white dark:bg-[#111827] border border-gray-100 dark:border-white/10 group cursor-pointer flex flex-col animate-fade-up"
                       onMouseEnter={() => preloadContentRoute(article)}
                       onFocus={() => preloadContentRoute(article)}
                       onClick={() => handleArticleClick(article)}
@@ -773,7 +773,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
 
                       {/* Content */}
                       <div className="flex flex-col flex-1 p-4">
-                        <div className="flex items-center gap-2 text-xs text-gray-400 mb-2.5">
+                        <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 mb-2.5">
                           <Clock size={11} />
                           <span>{article.date}</span>
                           {article.author && (
@@ -788,7 +788,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                         </h2>
                         <ArticleExcerpt
                           summary={article.summary}
-                          className="flex-1 mb-4"
+                          className="flex-1 mb-4 opacity-75"
                         />
                         <div className="flex items-center justify-between mt-auto pt-3 border-t border-gray-50 dark:border-gray-800">
                           <span className="text-xs font-bold text-news-accent flex items-center gap-1 group-hover:gap-2 transition-all">

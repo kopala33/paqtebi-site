@@ -106,9 +106,9 @@ export const ZodiacWidget: React.FC = () => {
 
   return (
     <section className="relative overflow-hidden rounded-[28px] border border-violet-400/25 bg-[#080712] p-4 text-white shadow-2xl shadow-violet-950/30">
-      <div className="absolute inset-0 opacity-80 [background-image:radial-gradient(circle_at_18%_8%,rgba(168,85,247,0.42),transparent_30%),radial-gradient(circle_at_82%_24%,rgba(236,72,153,0.26),transparent_26%),radial-gradient(circle_at_48%_86%,rgba(59,130,246,0.24),transparent_28%),linear-gradient(145deg,#080712_0%,#151438_52%,#0b1027_100%)]" />
-      <div className="absolute inset-0 opacity-25 [background-image:radial-gradient(circle,rgba(255,255,255,0.9)_1px,transparent_1px)] [background-size:24px_24px]" />
-      <div className="absolute -right-12 top-24 h-32 w-32 rounded-full bg-fuchsia-500/20 blur-3xl" />
+      <div className="absolute inset-0 opacity-70" style={{background: 'radial-gradient(circle at 18% 8%, rgba(168,85,247,0.35) 0%, transparent 40%), linear-gradient(145deg, #080712 0%, #151438 52%, #0b1027 100%)'}} />
+      <div className="absolute inset-0 opacity-15" style={{backgroundImage: 'radial-gradient(circle, rgba(255,255,255,0.8) 1px, transparent 1px)', backgroundSize: '24px 24px'}} />
+      <div className="absolute -right-12 top-24 h-32 w-32 rounded-full bg-fuchsia-500/15 blur-xl" />
 
       <div className="relative">
         <div className="mb-4 text-center">
@@ -166,7 +166,7 @@ export const ZodiacWidget: React.FC = () => {
         </div>
 
         {selectedSign && (
-          <div className="rounded-[22px] border border-white/12 bg-white/10 p-4 shadow-inner backdrop-blur-md">
+          <div className="rounded-[22px] border border-white/12 bg-white/10 p-4 shadow-inner">
             <div className="mb-3 flex items-start justify-between gap-3 border-b border-white/10 pb-3">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-violet-500 text-3xl text-white shadow-[0_0_24px_rgba(168,85,247,0.7)]">

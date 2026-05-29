@@ -1,5 +1,5 @@
 import RemoteApiService from "./remoteApiService";
-import { Article, Comment, BreakingNewsItem, User } from "../types";
+import { AdInquiry, AdPlacement, Article, Comment, BreakingNewsItem, User } from "../types";
 
 /**
  * Service class for handling all API/database operations
@@ -130,6 +130,26 @@ class ApiService {
    */
   async fetchUsers(): Promise<User[]> {
     return RemoteApiService.fetchUsers();
+  }
+
+  async fetchAdPlacement(): Promise<AdPlacement> {
+    return RemoteApiService.fetchAdPlacement();
+  }
+
+  async saveAdPlacement(ad: AdPlacement): Promise<AdPlacement | null> {
+    return RemoteApiService.saveAdPlacement(ad);
+  }
+
+  async clearAdPlacement(): Promise<boolean> {
+    return RemoteApiService.clearAdPlacement();
+  }
+
+  async fetchAdInquiries(): Promise<AdInquiry[]> {
+    return RemoteApiService.fetchAdInquiries();
+  }
+
+  async insertAdInquiry(inquiry: Omit<AdInquiry, "id" | "createdAt">): Promise<AdInquiry | null> {
+    return RemoteApiService.insertAdInquiry(inquiry);
   }
 }
 

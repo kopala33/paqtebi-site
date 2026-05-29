@@ -1,5 +1,5 @@
 import { User, AuthResponse } from "../types";
-import { Provider } from "@supabase/supabase-js";
+import type { Provider, User as SupabaseAuthUser } from "@supabase/supabase-js";
 import getSupabaseClient from "./supabaseClient";
 import { hashPassword, verifyPassword, generateResetToken, generateVerificationToken, isPasswordValid } from "../utils/passwordUtils";
 
@@ -261,6 +261,54 @@ export const getRegisteredUsers = (): User[] => {
   return users ? JSON.parse(users) : [];
 };
 
+const saveCurrentPublicUser = (user: User): User => {
+  localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(user));
+  return user;
+};
+
+const upsertRegisteredPublicUser = (safeUser: User): void => {
+  const users = getRegisteredUsers();
+  const existingIndex = users.findIndex((user) => (
+    (safeUser.email && user.email === safeUser.email) ||
+    user.username === safeUser.username
+  ));
+
+  if (existingIndex >= 0) {
+    users[existingIndex] = {
+      ...users[existingIndex],
+      username: safeUser.username,
+      email: safeUser.email || users[existingIndex].email,
+    };
+  } else {
+    users.push(safeUser);
+  }
+
+  localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(users));
+};
+
+const getOAuthDisplayName = (authUser: SupabaseAuthUser): string => {
+  const metadata = authUser.user_metadata || {};
+  const rawName =
+    metadata.full_name ||
+    metadata.name ||
+    metadata.user_name ||
+    metadata.preferred_username ||
+    authUser.email?.split("@")[0] ||
+    "მომხმარებელი";
+
+  return String(rawName).trim() || "მომხმარებელი";
+};
+
+const persistOAuthPublicUser = (authUser: SupabaseAuthUser): User => {
+  const safeUser = {
+    username: getOAuthDisplayName(authUser),
+    email: authUser.email || authUser.user_metadata?.email,
+  };
+
+  upsertRegisteredPublicUser(safeUser);
+  return saveCurrentPublicUser(safeUser);
+};
+
 export const registerPublicUser = (user: User): AuthResponse => {
   const users = getRegisteredUsers();
 
@@ -273,7 +321,7 @@ export const registerPublicUser = (user: User): AuthResponse => {
 
   // Auto login
   const safeUser = { username: user.username, email: user.email };
-  localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(safeUser));
+  saveCurrentPublicUser(safeUser);
 
   return { success: true, message: 'რეგისტრაცია წარმატებით დასრულდა', user: safeUser };
 };
@@ -284,7 +332,7 @@ export const loginPublicUser = (username: string, password: string): AuthRespons
 
   if (user) {
     const safeUser = { username: user.username, email: user.email };
-    localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(safeUser));
+    saveCurrentPublicUser(safeUser);
     return { success: true, user: safeUser, message: 'წარმატებული შესვლა' };
   }
 
@@ -304,7 +352,8 @@ export const loginWithOAuthProvider = async (provider: Provider): Promise<AuthRe
   const { error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
-      redirectTo: window.location.origin,
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+      scopes: provider === "facebook" ? "email public_profile" : "email profile",
     },
   });
 
@@ -322,18 +371,28 @@ export const syncOAuthPublicUser = async (): Promise<User | null> => {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.user) return getPublicCurrentUser();
 
-  const authUser = data.session.user;
-  const safeUser = {
-    username:
-      authUser.user_metadata?.full_name ||
-      authUser.user_metadata?.name ||
-      authUser.email?.split("@")[0] ||
-      "მომხმარებელი",
-    email: authUser.email,
-  };
+  return persistOAuthPublicUser(data.session.user);
+};
 
-  localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(safeUser));
-  return safeUser;
+export const subscribeToOAuthPublicUser = (
+  onUserChange: (user: User | null) => void,
+): (() => void) => {
+  const supabase = getSupabaseClient();
+  if (!supabase) return () => undefined;
+
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    if (session?.user) {
+      onUserChange(persistOAuthPublicUser(session.user));
+      return;
+    }
+
+    if (event === "SIGNED_OUT") {
+      localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
+      onUserChange(null);
+    }
+  });
+
+  return () => data.subscription.unsubscribe();
 };
 
 export const getPublicCurrentUser = (): User | null => {

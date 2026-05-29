@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Article, AnalyticsData, Poll } from '../types';
+import { AdInquiry, AdPlacement, Article, AnalyticsData, Poll } from '../types';
 import { useArticles } from '../hooks/useArticles';
 import { useBreakingNews } from '../hooks/useBreakingNews';
 import { useComments } from '../hooks/useComments';
 import { logoutAdmin, getRegisteredUsers } from '../services/authService';
-import { getPolls, savePoll, deletePoll, setActivePoll } from '../services/storageService';
+import { getAdPlacement, getPolls, savePoll, deletePoll, setActivePoll } from '../services/storageService';
+import apiService from '../services/apiService';
 import {
   Plus, Trash2, Edit2, LogOut, Save, X,
   LayoutDashboard, Monitor, LayoutTemplate, Columns,
@@ -29,7 +30,7 @@ interface AdminDashboardProps {
   onLogout: () => void;
 }
 
-type Tab = 'ANALYTICS' | 'ARTICLES' | 'VIDEO_REPORTS' | 'PODCASTS' | 'INTERESTING' | 'LIVE' | 'USERS' | 'COMMENTS' | 'POLLS';
+type Tab = 'ANALYTICS' | 'ARTICLES' | 'VIDEO_REPORTS' | 'PODCASTS' | 'INTERESTING' | 'LIVE' | 'ADS' | 'USERS' | 'COMMENTS' | 'POLLS';
 
 /* ── NAV CONFIG ───────────────────────────────────────────────── */
 const NAV_CONFIG: { tab: Tab; icon: any; label: string; badge?: string }[] = [
@@ -39,6 +40,7 @@ const NAV_CONFIG: { tab: Tab; icon: any; label: string; badge?: string }[] = [
   { tab: 'PODCASTS',      icon: Mic,          label: 'პოდკასტები' },
   { tab: 'INTERESTING',   icon: Star,         label: 'საინტერესო' },
   { tab: 'LIVE',          icon: Radio,        label: 'Live Streams' },
+  { tab: 'ADS',           icon: Megaphone,    label: 'რეკლამა' },
   { tab: 'USERS',         icon: Users,        label: 'მომხმარებლები' },
   { tab: 'COMMENTS',      icon: MessageSquare,label: 'კომენტარები' },
   { tab: 'POLLS',         icon: CheckCircle,  label: 'გამოკითხვები' },
@@ -60,9 +62,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
   const [currentArticle, setCurrentArticle] = useState<Partial<Article>>({});
   const [isEditingPoll, setIsEditingPoll] = useState(false);
   const [currentPoll, setCurrentPoll] = useState<Partial<Poll>>({});
+  const [currentAd, setCurrentAd] = useState<AdPlacement>(() => getAdPlacement());
+  const [adInquiries, setAdInquiries] = useState<AdInquiry[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => { refreshLocalOnly(); }, []);
+  useEffect(() => {
+    refreshLocalOnly();
+    apiService.fetchAdPlacement().then(setCurrentAd);
+    apiService.fetchAdInquiries().then(setAdInquiries);
+  }, []);
+
+  useEffect(() => {
+    const refreshAdInquiries = () => {
+      apiService.fetchAdInquiries().then(setAdInquiries);
+    };
+
+    window.addEventListener('storage', refreshAdInquiries);
+    window.addEventListener('paqtebi-ad-inquiry-created', refreshAdInquiries);
+
+    return () => {
+      window.removeEventListener('storage', refreshAdInquiries);
+      window.removeEventListener('paqtebi-ad-inquiry-created', refreshAdInquiries);
+    };
+  }, []);
 
   const getContentTypeForTab = (tab: Tab): Article['contentType'] => {
     if (tab === 'VIDEO_REPORTS' || tab === 'PODCASTS' || tab === 'INTERESTING') return 'video';
@@ -76,6 +98,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     setActiveTab(tab);
     setIsMobileMenuOpen(false);
     if (tab === 'POLLS') setPolls(getPolls());
+    if (tab === 'ADS') {
+      apiService.fetchAdPlacement().then(setCurrentAd);
+      apiService.fetchAdInquiries().then(setAdInquiries);
+    }
     if (isContentTab(tab)) {
       setIsEditing(false);
       setCurrentArticle({});
@@ -271,6 +297,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     };
 
     img.src = objectUrl;
+  };
+
+  const handleAdImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      addToast('მხოლოდ სურათის ფაილებია დაშვებული', 'error');
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 600;
+      canvas.height = 500;
+      const ctx = canvas.getContext('2d')!;
+      const ratio = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+      const width = img.naturalWidth * ratio;
+      const height = img.naturalHeight * ratio;
+      const x = (canvas.width - width) / 2;
+      const y = (canvas.height - height) / 2;
+
+      ctx.drawImage(img, x, y, width, height);
+      const compressed = canvas.toDataURL('image/webp', 0.85);
+      URL.revokeObjectURL(objectUrl);
+      setCurrentAd((prev) => ({ ...prev, imageUrl: compressed }));
+      addToast('რეკლამის სურათი აიტვირთა', 'success');
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      addToast('სურათის ჩატვირთვა ვერ მოხერხდა', 'error');
+    };
+
+    img.src = objectUrl;
+  };
+
+  const handleSaveAd = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (currentAd.active && !currentAd.imageUrl) {
+      addToast('აქტიური რეკლამისთვის საჭიროა სურათი', 'error');
+      return;
+    }
+
+    if (currentAd.targetUrl && !/^https?:\/\//i.test(currentAd.targetUrl)) {
+      addToast('ლინკი უნდა იწყებოდეს http:// ან https://-ით', 'error');
+      return;
+    }
+
+    const ad = {
+      ...currentAd,
+      title: sanitizeInput(currentAd.title || ''),
+      targetUrl: sanitizeInput(currentAd.targetUrl || ''),
+    };
+
+    const saved = await apiService.saveAdPlacement(ad);
+    setCurrentAd(saved || ad);
+    window.dispatchEvent(new Event('paqtebi-ad-placement-updated'));
+    addToast(saved ? 'რეკლამა შენახულია' : 'რეკლამა შენახულია ლოკალურად', 'success');
+  };
+
+  const handleClearAd = async () => {
+    if (!window.confirm('წავშალოთ რეკლამის ადგილი?')) return;
+
+    await apiService.clearAdPlacement();
+    const emptyAd = getAdPlacement();
+    setCurrentAd(emptyAd);
+    window.dispatchEvent(new Event('paqtebi-ad-placement-updated'));
+    addToast('რეკლამა წაიშალა', 'success');
   };
 
   const handleAddBreakingNews = (e: React.FormEvent) => {
@@ -963,6 +1062,202 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
           )}
 
           {/* ── USERS TAB ─────────────────────────────────────── */}
+          {activeTab === 'ADS' && (
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 animate-fade-up">
+              <form onSubmit={handleSaveAd} className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center justify-between px-6 py-5" style={{ borderBottom: '1px solid #f3f4f6', background: '#fafafa' }}>
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-red-50 text-news-accent flex items-center justify-center">
+                      <Megaphone size={18} />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-gray-900">სარეკლამო ადგილი</h3>
+                      <p className="text-xs text-gray-400 mt-0.5">მარჯვენა სვეტში 300 x 250 ბანერის მართვა</p>
+                    </div>
+                  </div>
+                  <span className={`badge ${currentAd.active ? 'badge-green' : 'bg-gray-100 text-gray-500'}`}>
+                    {currentAd.active ? 'აქტიური' : 'გამორთული'}
+                  </span>
+                </div>
+
+                <div className="p-6 space-y-6">
+                  <div className="flex items-center gap-3 rounded-xl bg-gray-50 px-4 py-3" style={{ border: '1px solid #e5e7eb' }}>
+                    <div
+                      className="relative w-11 h-6 rounded-full cursor-pointer transition-colors flex-shrink-0"
+                      style={{ background: currentAd.active ? '#dc2626' : '#e5e7eb' }}
+                      onClick={() => setCurrentAd({ ...currentAd, active: !currentAd.active })}
+                    >
+                      <div
+                        className="absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform"
+                        style={{ left: currentAd.active ? 'calc(100% - 20px)' : '4px' }}
+                      />
+                    </div>
+                    <div>
+                      <div className="font-bold text-gray-800 text-sm">რეკლამის ჩვენება საიტზე</div>
+                      <div className="text-xs text-gray-400 mt-0.5">გამორთვისას ისევ placeholder გამოჩნდება</div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">რეკლამის სათაური</label>
+                    <input
+                      type="text"
+                      value={currentAd.title}
+                      onChange={(e) => setCurrentAd({ ...currentAd, title: e.target.value })}
+                      className="form-input"
+                      placeholder="მაგ: პარტნიორის ბანერი"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">რეკლამის ლინკი</label>
+                    <input
+                      type="url"
+                      value={currentAd.targetUrl}
+                      onChange={(e) => setCurrentAd({ ...currentAd, targetUrl: e.target.value })}
+                      className="form-input"
+                      placeholder="https://example.com"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-bold text-gray-700 mb-2">ბანერის სურათი</label>
+                    <div className="rounded-xl overflow-hidden" style={{ border: '2px dashed #e5e7eb' }}>
+                      {currentAd.imageUrl ? (
+                        <div className="relative group bg-gray-950">
+                          <img src={currentAd.imageUrl} alt="Ad preview" className="aspect-[6/5] w-full object-cover" loading="eager" decoding="async" />
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => setCurrentAd({ ...currentAd, imageUrl: '' })}
+                              className="flex items-center gap-2 bg-white text-red-500 px-4 py-2 rounded-lg text-sm font-bold shadow-lg"
+                            >
+                              <Trash2 size={16} /> სურათის წაშლა
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="py-10 flex flex-col items-center justify-center text-center bg-gray-50">
+                          <UploadCloud size={40} className="text-gray-300 mb-3" />
+                          <p className="text-sm font-semibold text-gray-500 mb-4">ატვირთე 300 x 250 ფორმატის რეკლამა</p>
+                          <label className="btn-primary cursor-pointer text-sm">
+                            <ImageIcon size={15} />
+                            სურათის არჩევა
+                            <input type="file" accept="image/*" onChange={handleAdImageUpload} className="hidden" />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-4" style={{ borderTop: '1px solid #f3f4f6' }}>
+                    <button type="button" onClick={handleClearAd} className="btn-secondary text-red-500 hover:text-red-600">
+                      <Trash2 size={16} />
+                      წაშლა
+                    </button>
+                    <button type="submit" className="btn-primary">
+                      <Save size={16} />
+                      შენახვა
+                    </button>
+                  </div>
+                </div>
+              </form>
+
+              <div className="bg-white rounded-2xl p-6 h-fit" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center gap-2 mb-4">
+                  <Eye size={16} className="text-news-accent" />
+                  <h3 className="font-bold text-gray-800">საიტზე გამოჩენა</h3>
+                </div>
+                <div className="rounded-2xl p-5 text-center bg-gray-50 border border-dashed border-gray-200">
+                  <span className="text-xs text-gray-400 uppercase tracking-widest block mb-3">რეკლამა</span>
+                  {currentAd.active && currentAd.imageUrl ? (
+                    <div className="overflow-hidden rounded-xl bg-white border border-gray-200 shadow-sm">
+                      <img src={currentAd.imageUrl} alt={currentAd.title || 'რეკლამა'} className="aspect-[6/5] w-full object-cover" />
+                    </div>
+                  ) : (
+                    <div className="relative aspect-[6/5] w-full overflow-hidden rounded-xl bg-[#111217] text-left text-white shadow-sm border border-gray-200">
+                      <div className="absolute inset-0 bg-[#d71920]" style={{ clipPath: 'polygon(0 0, 62% 0, 48% 100%, 0 100%)' }} />
+                      <div className="absolute inset-y-0 right-0 w-1/2 bg-[#0d0d10]" style={{ clipPath: 'polygon(36% 0, 100% 0, 100% 100%, 18% 100%)' }} />
+                      <div className="absolute left-[55%] top-0 h-full w-px rotate-[-14deg] bg-white/10" />
+                      <div className="absolute right-5 top-8 grid grid-cols-3 gap-2 opacity-40">
+                        {Array.from({ length: 9 }).map((_, index) => (
+                          <span key={index} className={`h-1.5 w-1.5 rounded-full ${index % 2 === 0 ? 'bg-red-500' : 'bg-white/35'}`} />
+                        ))}
+                      </div>
+                      <div className="relative z-10 flex h-full flex-col justify-between p-5">
+                        <div>
+                          <div className="mb-3 text-[10px] font-black uppercase tracking-[0.32em] text-red-100/80">სარეკლამო სივრცე</div>
+                          <div className="text-sm font-bold text-white/90">თქვენი</div>
+                          <div className="mt-1 text-[28px] font-black leading-none text-white">სარეკლამო</div>
+                          <div className="mt-1 text-[28px] font-black leading-none text-transparent" style={{ WebkitTextStroke: '1px rgba(255,255,255,0.55)' }}>
+                            ადგილი
+                          </div>
+                        </div>
+                        <div className="flex items-end justify-between gap-3">
+                          <span className="text-xs font-black text-white/25">paqtebi.ge</span>
+                          <button
+                            type="button"
+                            disabled
+                            className="rounded-sm bg-[#e11d24] px-4 py-2 text-xs font-black text-white shadow-lg opacity-80 cursor-not-allowed"
+                          >
+                            დაგვიკავშირდით
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <p className="text-xs text-gray-400 mt-4 leading-relaxed">
+                  რეკლამა გამოჩნდება მთავარ გვერდზე მარჯვენა სვეტში. ცვლილების შემდეგ საიტზე დაბრუნებისას ახალი ბანერი დაგხვდება.
+                </p>
+              </div>
+
+              <div className="xl:col-span-2 bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>
+                <div className="flex items-center justify-between px-6 py-4" style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <div className="flex items-center gap-2">
+                    <MessageSquare size={16} className="text-news-accent" />
+                    <h3 className="font-bold text-gray-800">რეკლამის მოთხოვნები</h3>
+                    <span className="badge badge-green ml-1">{adInquiries.length} სულ</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => apiService.fetchAdInquiries().then(setAdInquiries)}
+                    className="text-xs font-bold text-news-accent hover:underline"
+                  >
+                    განახლება
+                  </button>
+                </div>
+
+                {adInquiries.length > 0 ? (
+                  <div className="divide-y divide-gray-100">
+                    {adInquiries.map((inquiry) => (
+                      <div key={inquiry.id} className="grid grid-cols-1 gap-4 px-6 py-5 lg:grid-cols-[220px_1fr]">
+                        <div>
+                          <div className="font-bold text-gray-900">{inquiry.fullName}</div>
+                          <div className="mt-2 space-y-1 text-sm text-gray-500">
+                            {inquiry.phone && <div>ტელ: {inquiry.phone}</div>}
+                            {inquiry.email && <div>იმეილი: {inquiry.email}</div>}
+                          </div>
+                          <div className="mt-2 text-xs text-gray-400">
+                            {new Date(inquiry.createdAt).toLocaleString('ka-GE')}
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-gray-50 p-4 text-sm leading-relaxed text-gray-700" style={{ border: '1px solid #f3f4f6' }}>
+                          {inquiry.message}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-14 text-center text-gray-400">
+                    <MessageSquare size={34} className="mx-auto mb-3 text-gray-200" />
+                    <div className="text-sm font-medium">რეკლამის მოთხოვნები ჯერ არ არის</div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeTab === 'USERS' && (
             <div className="animate-fade-up">
               <div className="bg-white rounded-2xl overflow-hidden" style={{ border: '1px solid #e5e7eb' }}>

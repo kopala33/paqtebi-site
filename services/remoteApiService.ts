@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { Article, Comment, BreakingNewsItem, User } from "../types";
+import { AdInquiry, AdPlacement, Article, Comment, BreakingNewsItem, User } from "../types";
 import { DATABASE_CONFIG } from "../config/database";
 
 /**
@@ -11,6 +11,8 @@ class RemoteApiService {
   private readonly COMMENT_STORAGE_KEY = "paqtebi_comments";
   private readonly BREAKING_NEWS_STORAGE_KEY = "paqtebi_breaking_news";
   private readonly USER_STORAGE_KEY = "paqtebi_users";
+  private readonly AD_STORAGE_KEY = "paqtebi_ad_placement";
+  private readonly AD_INQUIRIES_STORAGE_KEY = "paqtebi_ad_inquiries";
 
   constructor() {
     if (!DATABASE_CONFIG.USE_LOCAL_STORAGE) {
@@ -88,6 +90,45 @@ class RemoteApiService {
     });
 
     return payload;
+  }
+
+  private getLocalAdPlacement(): AdPlacement {
+    const stored = localStorage.getItem(this.AD_STORAGE_KEY);
+    return stored
+      ? JSON.parse(stored)
+      : { title: "", imageUrl: "", targetUrl: "", active: false };
+  }
+
+  private saveLocalAdPlacement(ad: AdPlacement): AdPlacement {
+    const saved = { ...ad, updatedAt: new Date().toISOString() };
+    localStorage.setItem(this.AD_STORAGE_KEY, JSON.stringify(saved));
+    return saved;
+  }
+
+  private mapAdFromDb(row: any): AdPlacement {
+    return {
+      title: row?.title || "",
+      imageUrl: row?.image_url || "",
+      targetUrl: row?.target_url || "",
+      active: Boolean(row?.active),
+      updatedAt: row?.updated_at,
+    };
+  }
+
+  private mapAdInquiryFromDb(row: any): AdInquiry {
+    return {
+      id: row.id,
+      fullName: row.full_name ?? row.fullName ?? "",
+      phone: row.phone ?? "",
+      email: row.email ?? "",
+      message: row.message ?? "",
+      createdAt: row.created_at ?? row.createdAt ?? new Date().toISOString(),
+    };
+  }
+
+  private getLocalAdInquiries(): AdInquiry[] {
+    const stored = localStorage.getItem(this.AD_INQUIRIES_STORAGE_KEY);
+    return stored ? JSON.parse(stored) : [];
   }
 
   /**
@@ -618,6 +659,148 @@ class RemoteApiService {
     } catch (error) {
       console.error("Error in fetchUsers:", error);
       return [];
+    }
+  }
+
+  async fetchAdPlacement(): Promise<AdPlacement> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      return this.getLocalAdPlacement();
+    }
+
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.AD_PLACEMENTS)
+        .select("*")
+        .eq("id", "sidebar-main")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (data) {
+        const mapped = this.mapAdFromDb(data);
+        // If Supabase has the ad but imageUrl is empty (e.g. image was too large to save
+        // to Supabase or was saved locally only), merge with localStorage imageUrl
+        if (!mapped.imageUrl) {
+          const local = this.getLocalAdPlacement();
+          if (local.imageUrl) mapped.imageUrl = local.imageUrl;
+        }
+        return mapped;
+      }
+      return this.getLocalAdPlacement();
+    } catch (error) {
+      console.error("Error in fetchAdPlacement:", error);
+      return this.getLocalAdPlacement();
+    }
+  }
+
+  async saveAdPlacement(ad: AdPlacement): Promise<AdPlacement | null> {
+    const saved = this.saveLocalAdPlacement(ad);
+
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      return saved;
+    }
+
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.AD_PLACEMENTS)
+        .upsert(
+          {
+            id: "sidebar-main",
+            title: saved.title,
+            image_url: saved.imageUrl,
+            target_url: saved.targetUrl,
+            active: saved.active,
+            updated_at: saved.updatedAt,
+          },
+          { onConflict: "id" },
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      return this.mapAdFromDb(data);
+    } catch (error) {
+      console.error("Error in saveAdPlacement:", error);
+      return saved;
+    }
+  }
+
+  async clearAdPlacement(): Promise<boolean> {
+    localStorage.removeItem(this.AD_STORAGE_KEY);
+
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      return true;
+    }
+
+    try {
+      const { error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.AD_PLACEMENTS)
+        .delete()
+        .eq("id", "sidebar-main");
+
+      if (error) throw error;
+      return true;
+    } catch (error) {
+      console.error("Error in clearAdPlacement:", error);
+      return false;
+    }
+  }
+
+  async fetchAdInquiries(): Promise<AdInquiry[]> {
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      return this.getLocalAdInquiries();
+    }
+
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.AD_INQUIRIES)
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+      return (data || []).map((row) => this.mapAdInquiryFromDb(row));
+    } catch (error) {
+      console.error("Error in fetchAdInquiries:", error);
+      return this.getLocalAdInquiries();
+    }
+  }
+
+  async insertAdInquiry(inquiry: Omit<AdInquiry, "id" | "createdAt">): Promise<AdInquiry | null> {
+    const localInquiry: AdInquiry = {
+      ...inquiry,
+      id: Date.now().toString(),
+      createdAt: new Date().toISOString(),
+    };
+
+    const localInquiries = this.getLocalAdInquiries();
+    localStorage.setItem(
+      this.AD_INQUIRIES_STORAGE_KEY,
+      JSON.stringify([localInquiry, ...localInquiries].slice(0, 100)),
+    );
+
+    if (DATABASE_CONFIG.USE_LOCAL_STORAGE) {
+      return localInquiry;
+    }
+
+    try {
+      const { data, error } = await this.supabase!
+        .from(DATABASE_CONFIG.TABLES.AD_INQUIRIES)
+        .insert([
+          {
+            full_name: inquiry.fullName,
+            phone: inquiry.phone,
+            email: inquiry.email,
+            message: inquiry.message,
+            created_at: localInquiry.createdAt,
+          },
+        ])
+        .select()
+        .single();
+
+      if (error) throw error;
+      return this.mapAdInquiryFromDb(data);
+    } catch (error) {
+      console.error("Error in insertAdInquiry:", error);
+      return localInquiry;
     }
   }
 }

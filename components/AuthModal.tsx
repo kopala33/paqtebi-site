@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, User, Lock, Mail, Facebook, Chrome } from 'lucide-react';
+import { X, User, Lock, Mail, Chrome } from 'lucide-react';
 import { loginPublicUser, loginWithOAuthProvider, registerPublicUser } from '../services/authService';
 import { User as UserType } from '../types';
 import { useToast } from '../context/ToastContext';
@@ -14,7 +14,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
   const [isRegistering, setIsRegistering] = useState(false);
   const [formData, setFormData] = useState({ username: '', email: '', password: '' });
   const [error, setError] = useState('');
-  const [socialLoading, setSocialLoading] = useState<'google' | 'facebook' | null>(null);
+  const [socialLoading, setSocialLoading] = useState<'google' | null>(null);
   const { addToast } = useToast();
 
   if (!isOpen) return null;
@@ -51,7 +51,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
     }
   };
 
-  const handleSocialLogin = async (provider: 'google' | 'facebook') => {
+  const handleSocialLogin = async (provider: 'google') => {
     setError('');
     setSocialLoading(provider);
     const result = await loginWithOAuthProvider(provider);
@@ -100,22 +100,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onLoginSu
           )}
 
           {/* Social Login */}
-          <div className="grid grid-cols-2 gap-4 mb-6">
+          <div className="mb-6">
             <button 
               onClick={() => handleSocialLogin('google')}
               disabled={socialLoading !== null}
-              className="flex items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-sm hover:bg-gray-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              className="flex w-full items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-sm hover:bg-gray-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <Chrome size={18} className="text-red-500" />
               <span className="text-sm font-medium text-gray-700">{socialLoading === 'google' ? 'იტვირთება...' : 'Google'}</span>
-            </button>
-            <button 
-              onClick={() => handleSocialLogin('facebook')}
-              disabled={socialLoading !== null}
-              className="flex items-center justify-center gap-2 py-2.5 border border-gray-300 rounded-sm hover:bg-blue-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              <Facebook size={18} className="text-blue-600" />
-              <span className="text-sm font-medium text-gray-700">{socialLoading === 'facebook' ? 'იტვირთება...' : 'Facebook'}</span>
             </button>
           </div>
 

@@ -6,6 +6,7 @@ import {
   getPublicCurrentUser,
   logoutAdmin as logoutAdminService,
   logoutPublicUser as logoutPublicService,
+  subscribeToOAuthPublicUser,
   syncOAuthPublicUser
 } from '../services/authService';
 
@@ -16,8 +17,14 @@ export const useAuth = () => {
 
   // Listen for storage changes (optional, but good for multi-tab sync)
   useEffect(() => {
+    let mounted = true;
+
     syncOAuthPublicUser().then((user) => {
-      if (user) setCurrentUser(user);
+      if (mounted && user) setCurrentUser(user);
+    });
+
+    const unsubscribeOAuth = subscribeToOAuthPublicUser((user) => {
+      setCurrentUser(user);
     });
 
     const handleStorageChange = () => {
@@ -26,7 +33,11 @@ export const useAuth = () => {
     };
 
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
+    return () => {
+      mounted = false;
+      unsubscribeOAuth();
+      window.removeEventListener('storage', handleStorageChange);
+    };
   }, []);
 
   const logoutAdmin = () => {

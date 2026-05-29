@@ -83,3 +83,20 @@ export interface Poll {
   active: boolean;
   createdAt?: string;
 }
+
+export interface AdPlacement {
+  title: string;
+  imageUrl: string;
+  targetUrl: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
+export interface AdInquiry {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  message: string;
+  createdAt: string;
+}
