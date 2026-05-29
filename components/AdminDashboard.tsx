@@ -32,6 +32,16 @@ interface AdminDashboardProps {
 
 type Tab = 'ANALYTICS' | 'ARTICLES' | 'VIDEO_REPORTS' | 'PODCASTS' | 'INTERESTING' | 'LIVE' | 'ADS' | 'USERS' | 'COMMENTS' | 'POLLS';
 
+const NEWS_PLACEHOLDERS = [
+  'https://images.unsplash.com/photo-1504711434969-e33886168f5c?q=80&w=800&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1495020689067-958852a7765e?q=80&w=800&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1526430331032-1ce82989c49a?q=80&w=800&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1585829365295-ab7cd400c167?q=80&w=800&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1523995462485-3d171b5c8fa9?q=80&w=800&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1432821596592-e2c18b78144f?q=80&w=800&auto=format&fit=crop',
+];
+const getRandomNewsImage = () => NEWS_PLACEHOLDERS[Math.floor(Math.random() * NEWS_PLACEHOLDERS.length)];
+
 /* ── NAV CONFIG ───────────────────────────────────────────────── */
 const NAV_CONFIG: { tab: Tab; icon: any; label: string; badge?: string }[] = [
   { tab: 'ANALYTICS',     icon: BarChart3,    label: 'მიმოხილვა' },
@@ -213,8 +223,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
     }
 
     if (currentArticle.title && (!isVideoType || hasVideoUrl) && (!needsArticleBody || isVideoType || hasContent)) {
-      if (!currentArticle.imageUrl) {
-        currentArticle.imageUrl = `https://picsum.photos/seed/${Date.now()}/800/600`;
+      if (!currentArticle.imageUrl && layout !== 'hero') {
+        currentArticle.imageUrl = getRandomNewsImage();
       }
       // Remove internal _originalId before saving
       const { _originalId, ...articleData } = currentArticle as any;
@@ -845,18 +855,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                   </div>
 
                   {/* Summary */}
-                  {!isHeroLayout && !isLiveContent && (
+                  {!isLiveContent && (
                     <div>
                       <label className="block text-sm font-bold text-gray-700 mb-2">
-                        {isLiveContent ? 'მოკლე აღწერა' : 'მოკლე აღწერა *'}
+                        მოკლე აღწერა *
                       </label>
                       <textarea
-                        required={!isLiveContent}
+                        required={true}
                         rows={3}
                         value={currentArticle.summary || ''}
                         onChange={(e) => setCurrentArticle({ ...currentArticle, summary: e.target.value })}
                         className="form-input resize-none"
-                        placeholder={isLiveContent ? 'სურვილისამებრ მოკლე ტექსტი ლაივის შესახებ...' : isSidebarLayout ? 'მოკლე ტექსტი გვერდითი ბლოკისთვის...' : 'გამოჩნდება მთავარ გვერდზე...'}
+                        placeholder={isHeroLayout ? 'მოკლე ტექსტი მთავარი ბანერისთვის...' : isSidebarLayout ? 'მოკლე ტექსტი გვერდითი ბლოკისთვის...' : 'გამოჩნდება მთავარ გვერდზე...'}
                       />
                     </div>
                   )}
@@ -902,7 +912,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onLogout }) => {
                             </label>
                             <button
                               type="button"
-                              onClick={() => setCurrentArticle({ ...currentArticle, imageUrl: `https://picsum.photos/seed/${Date.now()}/800/600` })}
+                              onClick={() => setCurrentArticle({ ...currentArticle, imageUrl: getRandomNewsImage() })}
                               className="btn-secondary text-sm"
                             >
                               <Zap size={15} />

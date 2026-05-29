@@ -535,6 +535,9 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
 
       {/* ── HERO SECTION ────────────────────────────────────────── */}
       {viewMode === "home" && (
+        loading ? (
+          <div className="w-full animate-pulse bg-gray-200 dark:bg-gray-900" style={{ height: "520px" }} />
+        ) : (
         <section
           className={`relative w-full overflow-hidden group ${heroHasArticleContent ? "cursor-pointer" : ""}`}
           style={{ height: "520px" }}
@@ -577,7 +580,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
                     </span>
                   )}
                 </div>
-                <h1 className="text-3xl md:text-4xl lg:text-5xl font-black text-white leading-tight font-serif mb-4">
+                <h1 className="text-2xl md:text-3xl lg:text-4xl font-black text-white leading-snug font-serif mb-4 tracking-normal">
                   {heroArticle?.title || "თანამედროვე სამყაროს გლობალური გამოწვევები და ახალი პერსპექტივები"}
                 </h1>
                 <p className="text-gray-200 text-lg font-light leading-relaxed line-clamp-2 mb-6">
@@ -592,6 +595,7 @@ const MainSite: React.FC<{ viewMode?: "home" | "saved" }> = ({ viewMode = "home"
             </div>
           </div>
         </section>
+        )
       )}
 
       {/* ── MAIN CONTENT ─────────────────────────────────────────── */}

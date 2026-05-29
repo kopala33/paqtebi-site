@@ -31,9 +31,15 @@ class ApiService {
 
     const request = RemoteApiService.fetchArticles(contentType)
       .then((data) => {
-        this.articleCache.set(key, { data, timestamp: Date.now() });
+        const sanitizedData = data.map(article => {
+          if (article.layout === 'hero' && article.imageUrl?.includes('picsum.photos')) {
+            return { ...article, imageUrl: '' };
+          }
+          return article;
+        });
+        this.articleCache.set(key, { data: sanitizedData, timestamp: Date.now() });
         this.articleRequests.delete(key);
-        return data;
+        return sanitizedData;
       })
       .catch((error) => {
         this.articleRequests.delete(key);

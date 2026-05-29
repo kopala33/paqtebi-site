@@ -38,7 +38,7 @@ export const MostReadWidget: React.FC<MostReadWidgetProps> = ({ articles = [], o
     const viewCounts = getViewsForLastDay();
 
     return articles
-      .filter((article) => (article.contentType || 'article') === 'article')
+      .filter((article) => (article.contentType || 'article') === 'article' && article.layout !== 'hero')
       .map((article, index) => ({
         article,
         views: viewCounts[article.id] || Math.max(1, 9 - index),
@@ -72,7 +72,7 @@ export const MostReadWidget: React.FC<MostReadWidgetProps> = ({ articles = [], o
       >
         <div className="relative mb-3 aspect-[16/10] overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-900">
           <LazyImage
-            src={topItem.article.imageUrl}
+            src={topItem.article.imageUrl || "https://images.unsplash.com/photo-1504711434969-e33886168f5c?q=80&w=800&auto=format&fit=crop"}
             alt={topItem.article.title}
             className="h-full w-full transition-transform duration-500 group-hover:scale-105"
           />

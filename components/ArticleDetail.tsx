@@ -226,7 +226,7 @@ export const ArticleDetail: React.FC<ArticleDetailProps> = ({
             </button>
           </div>
           
-          <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-news-black dark:text-white leading-tight mb-6 font-serif">
+          <h1 className="text-2xl md:text-3xl lg:text-4xl font-bold text-news-black dark:text-white leading-snug tracking-normal mb-6 font-serif">
             {article.title}
           </h1>
 
