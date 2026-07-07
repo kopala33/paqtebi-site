@@ -1,13 +1,9 @@
-
 import { sanitizeInput, isValidImageUrl } from '../../utils/security';
 
-// This is an example of how Unit Tests would be structured using Jest/Vitest
-// To run this in a real environment: npm install vitest --save-dev
-
 describe('Security Utils', () => {
-  
+
   describe('sanitizeInput', () => {
-    it('should return empty string for null/undefined', () => {
+    it('should return empty string for empty string', () => {
       expect(sanitizeInput('')).toBe('');
     });
 
@@ -27,6 +23,29 @@ describe('Security Utils', () => {
       const input = 'გამარჯობა მსოფლიო';
       expect(sanitizeInput(input)).toBe('გამარჯობა მსოფლიო');
     });
+
+    it('should sanitize ampersands', () => {
+      expect(sanitizeInput('a&b')).toBe('a&amp;b');
+    });
+
+    it('should sanitize single quotes', () => {
+      expect(sanitizeInput("it's")).toBe('it&#039;s');
+    });
+
+    it('should handle multiple special characters', () => {
+      const input = '<div class="test">&"\'</div>';
+      const result = sanitizeInput(input);
+      expect(result).not.toContain('<');
+      expect(result).not.toContain('>');
+      expect(result).not.toContain('"');
+      expect(result).not.toContain("'");
+      expect(result).toContain('&amp;');
+    });
+
+    it('should sanitize nested script tags', () => {
+      const input = '<<script>script>alert(1)</script>';
+      expect(sanitizeInput(input)).not.toContain('<script>');
+    });
   });
 
   describe('isValidImageUrl', () => {
@@ -34,13 +53,32 @@ describe('Security Utils', () => {
       expect(isValidImageUrl('https://example.com/image.jpg')).toBe(true);
     });
 
+    it('should accept http urls', () => {
+      expect(isValidImageUrl('http://example.com/image.jpg')).toBe(true);
+    });
+
     it('should reject javascript schemes', () => {
       expect(isValidImageUrl('javascript:alert(1)')).toBe(false);
     });
+
+    it('should reject empty string', () => {
+      expect(isValidImageUrl('')).toBe(false);
+    });
+
+    it('should accept data:image urls', () => {
+      expect(isValidImageUrl('data:image/png;base64,abc123')).toBe(true);
+    });
+
+    it('should reject data urls that are not images', () => {
+      expect(isValidImageUrl('data:text/html,<h1>hi</h1>')).toBe(false);
+    });
+
+    it('should reject ftp urls', () => {
+      expect(isValidImageUrl('ftp://example.com/image.jpg')).toBe(false);
+    });
+
+    it('should reject vbscript scheme', () => {
+      expect(isValidImageUrl('vbscript:msgbox(1)')).toBe(false);
+    });
   });
 });
-
-// Mocking the 'expect' and 'describe' for this file to be valid TS if Jest types aren't loaded globally in the editor
-declare const describe: any;
-declare const it: any;
-declare const expect: any;
