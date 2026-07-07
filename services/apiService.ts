@@ -157,6 +157,10 @@ class ApiService {
   async insertAdInquiry(inquiry: Omit<AdInquiry, "id" | "createdAt">): Promise<AdInquiry | null> {
     return RemoteApiService.insertAdInquiry(inquiry);
   }
+
+  _clearCacheForTests() {
+    this.clearArticleCache();
+  }
 }
 
 export default new ApiService();
