@@ -1,8 +1,4 @@
-
 import { sanitizeInput, isValidImageUrl } from '../../utils/security';
-
-// This is an example of how Unit Tests would be structured using Jest/Vitest
-// To run this in a real environment: npm install vitest --save-dev
 
 describe('Security Utils', () => {
   
@@ -39,8 +35,3 @@ describe('Security Utils', () => {
     });
   });
 });
-
-// Mocking the 'expect' and 'describe' for this file to be valid TS if Jest types aren't loaded globally in the editor
-declare const describe: any;
-declare const it: any;
-declare const expect: any;
