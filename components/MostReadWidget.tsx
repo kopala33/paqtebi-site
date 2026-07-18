@@ -16,7 +16,7 @@ interface ViewEvent {
 const VIEW_STORAGE_KEY = 'paqtebi_article_views';
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 
-const getViewsForLastDay = (): Record<string, number> => {
+export const getViewsForLastDay = (): Record<string, number> => {
   try {
     const raw = localStorage.getItem(VIEW_STORAGE_KEY);
     const events: ViewEvent[] = raw ? JSON.parse(raw) : [];
@@ -33,19 +33,34 @@ const getViewsForLastDay = (): Record<string, number> => {
   }
 };
 
-export const MostReadWidget: React.FC<MostReadWidgetProps> = ({ articles = [], onArticleClick }) => {
-  const rankedArticles = useMemo(() => {
-    const viewCounts = getViewsForLastDay();
+export interface RankedArticle {
+  article: Article;
+  views: number;
+}
 
-    return articles
-      .filter((article) => (article.contentType || 'article') === 'article' && article.layout !== 'hero')
-      .map((article, index) => ({
-        article,
-        views: viewCounts[article.id] || Math.max(1, 9 - index),
-      }))
-      .sort((a, b) => b.views - a.views)
-      .slice(0, 4);
-  }, [articles]);
+/**
+ * Ranks articles for the "Most Read" widget.
+ * Excludes hero and non-article content, applies real view counts (falling back
+ * to a deterministic descending score when none exist), and returns the top 4.
+ */
+export const rankMostRead = (
+  articles: Article[],
+  viewCounts: Record<string, number>,
+): RankedArticle[] =>
+  articles
+    .filter((article) => (article.contentType || 'article') === 'article' && article.layout !== 'hero')
+    .map((article, index) => ({
+      article,
+      views: viewCounts[article.id] || Math.max(1, 9 - index),
+    }))
+    .sort((a, b) => b.views - a.views)
+    .slice(0, 4);
+
+export const MostReadWidget: React.FC<MostReadWidgetProps> = ({ articles = [], onArticleClick }) => {
+  const rankedArticles = useMemo(
+    () => rankMostRead(articles, getViewsForLastDay()),
+    [articles],
+  );
 
   if (rankedArticles.length === 0) return null;
 
